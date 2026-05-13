@@ -25,6 +25,8 @@
   - 0：只测 10kΩ 参考档，适合 2kΩ～10kΩ。
   - a：自动电阻测量。先看 1kΩ 档，低于约 2kΩ 就采用 1kΩ 档；
        否则再切到 10kΩ 档。
+  - p：暂停默认每秒自动电阻测量。测电容前建议先暂停，否则程序会周期性给 TEST_X 加电。
+  - r：恢复默认每秒自动电阻测量。
   - c：大电容 RC 充电测量。发送前请先把电容手动放电到接近 0V。
 */
 
@@ -102,6 +104,9 @@ constexpr RefRange RANGE_1K = {"R1K", PIN_R_1K, R_1K_OHM, "100-2k resistor range
 
 // 统一保存所有可切换参考支路，方便“一键全部高阻”。
 constexpr uint8_t REF_PINS[] = {PIN_R_1M, PIN_R_100K, PIN_R_10K, PIN_R_1K};
+
+// 默认自动打印电阻测量结果，方便手头换电阻时不用每次敲命令；测电容前要暂停。
+bool autoResistancePrintEnabled = true;
 
 /*
   AdcSample 保存一次平均后的 ADC 采样结果。
@@ -275,6 +280,8 @@ void printHelp() {
   Serial.println(F("Command 1: measure resistor with 1k reference, for 100-2k ohm"));
   Serial.println(F("Command 0: measure resistor with 10k reference, for 2k-10k ohm"));
   Serial.println(F("Command a: auto resistor range, split near 2k ohm"));
+  Serial.println(F("Command p: pause auto resistance print, recommended before capacitor test"));
+  Serial.println(F("Command r: resume auto resistance print"));
   Serial.println(F("Command c: capacitor RC charge with 100k reference; discharge cap first"));
   Serial.println(F("Command h: show help"));
   Serial.println();
@@ -365,6 +372,7 @@ uint16_t readAdcMilliVoltsFast() {
   - C = t / R。
 */
 void measureCapacitanceRc100k() {
+  autoResistancePrintEnabled = false;
   disableAllReferences();
   delay(100);
 
@@ -438,6 +446,13 @@ void handleSerialCommands() {
       printResistanceResult(measureResistanceOnRange(RANGE_10K));
     } else if (command == 'a' || command == 'A') {
       measureResistanceAuto();
+    } else if (command == 'p' || command == 'P') {
+      autoResistancePrintEnabled = false;
+      disableAllReferences();
+      Serial.println(F("auto_resistance_print=paused | all reference pins are high-Z"));
+    } else if (command == 'r' || command == 'R') {
+      autoResistancePrintEnabled = true;
+      Serial.println(F("auto_resistance_print=resumed"));
     } else if (command == 'c' || command == 'C') {
       measureCapacitanceRc100k();
     } else if (command == '\r' || command == '\n' || command == ' ') {
@@ -481,7 +496,7 @@ void loop() {
   static uint32_t lastAutoPrintMs = 0;
   const uint32_t nowMs = millis();
 
-  if (nowMs - lastAutoPrintMs >= 1000) {
+  if (autoResistancePrintEnabled && nowMs - lastAutoPrintMs >= 1000) {
     lastAutoPrintMs = nowMs;
     measureResistanceAuto();
   }
