@@ -2,206 +2,448 @@
 
 /*
   文件作用：
-  - 这是“第一天最小闭环”的 ESP32 电阻分压测试程序。
-  - 目标不是一次做完整 LCR 表，而是先证明最核心的一条链路成立：
-    GPIO25(DAC1) 输出测试电压 -> 10kΩ 参考电阻 -> TEST_X -> 待测电阻 -> GND，
-    同时 GPIO34(ADC1) 读取 TEST_X 的电压。
+  - 这是“回到原计划”的第一天/第二天过渡测试固件。
+  - 它不再使用 ESP32 DAC，而是完全按最终方案使用“GPIO 输出 3.3V / GPIO 高阻态”
+    来切换参考电阻支路。
+  - 当前支持两个已经能在面包板上验证的能力：
+    1) 电阻分档测量：GPIO14 通过 1kΩ 参考电阻测 100Ω～2kΩ；
+       GPIO27 通过 10kΩ 参考电阻测 2kΩ～10kΩ。
+    2) 大电容 RC 充电测量：GPIO26 通过 100kΩ 参考电阻给电容充电，
+       用户先手动放电，再由程序记录充到 63.2% 目标电压所需时间。
 
-  当前面包板接线：
-  - GPIO25(DAC1) ── 10kΩ 参考电阻 Rref ── TEST_X ── 待测电阻 Rx ── GND
-  - GPIO34(ADC1) ───────────────────────── TEST_X
+  当前最终方案引脚：
+  - GPIO25 ── 1MΩ   ── TEST_X：轻探测 / 后续高阻或振荡相关预留
+  - GPIO26 ── 100kΩ ── TEST_X：大电容 RC 充电 / 高阻探测
+  - GPIO27 ── 10kΩ  ── TEST_X：2kΩ～10kΩ 电阻主档
+  - GPIO14 ── 1kΩ   ── TEST_X：100Ω～2kΩ 低阻档
+  - GPIO34 ────────── TEST_X：ADC1 输入，只负责读电压
+  - 被测元件 DUT 一端接 TEST_X，另一端接 GND
 
   串口命令：
-  - h：打印帮助信息。
-  - i：恢复使用 DAC 理论开路电压，适合现在“待测 10kΩ 已经接上”的情况。
-  - o：记录真实开路电压。使用前必须先把待测电阻 Rx 从 TEST_X 和 GND 之间拔掉。
-
-  为什么要保留“开路电压”这个概念：
-  - 理想公式是 Vx = Vopen * Rx / (Rref + Rx)。
-  - 反推得到 Rx = Rref * Vx / (Vopen - Vx)。
-  - ESP32 DAC 不是精密电压源，ADC 也存在芯片差异，所以后续最好先开路测一次 Vopen。
+  - h：打印帮助。
+  - 1：只测 1kΩ 参考档，适合你现在手动接 220Ω、1kΩ、1.8kΩ。
+  - 0：只测 10kΩ 参考档，适合 2kΩ～10kΩ。
+  - a：自动电阻测量。先看 1kΩ 档，低于约 2kΩ 就采用 1kΩ 档；
+       否则再切到 10kΩ 档。
+  - c：大电容 RC 充电测量。发送前请先把电容手动放电到接近 0V。
 */
 
-// GPIO25 是 ESP32 原版芯片的 DAC1 输出脚；这里用它给参考电阻提供测试激励。
-constexpr uint8_t PIN_DAC = 25;
+// =========================
+// 一、硬件引脚与参考值配置
+// =========================
 
-// GPIO34 是 ESP32 的 ADC1 输入脚；它只能输入，正适合固定监听 TEST_X。
-constexpr uint8_t PIN_ADC = 34;
+// GPIO34 是 ESP32 ADC1 输入脚；它只能输入，正适合固定监听 TEST_X。
+constexpr uint8_t PIN_ADC_TEST_X = 34;
 
-// 当前第一天实验只做 10kΩ 参考档；如果你实际电阻不是 10000Ω，要把这里改成实测值。
-constexpr float RREF_OHM = 10000.0f;
+// 四个参考电阻支路，按最终方案固定到不同 GPIO。
+constexpr uint8_t PIN_R_1M = 25;
+constexpr uint8_t PIN_R_100K = 26;
+constexpr uint8_t PIN_R_10K = 27;
+constexpr uint8_t PIN_R_1K = 14;
 
-// DAC 写入范围是 0~255；160 在 3.3V 理想满量程下约为 2.07V，离 ADC 顶部还有余量。
-constexpr uint8_t DAC_OUTPUT_CODE = 160;
+// 当前面包板和最终方案使用的参考电阻标称值；后续拿万用表量到实测值后，应改成实测值。
+constexpr float R_1M_OHM = 1000000.0f;
+constexpr float R_100K_OHM = 100000.0f;
+constexpr float R_10K_OHM = 10000.0f;
+constexpr float R_1K_OHM = 1000.0f;
 
-// 多次采样取平均可以压低面包板接触、电源纹波和 ADC 抖动带来的偶然误差。
+// GPIO 输出 HIGH 时理论接近 3.3V；第一版先用 3300mV，后续可做 VCC 校准。
+constexpr float GPIO_HIGH_MV = 3300.0f;
+
+// ESP32 Arduino 当前用 12 位 ADC；0~4095 raw 用来做 debug，不直接当精密电压。
+constexpr float ADC_RAW_FULL_SCALE = 4095.0f;
+
+// 多次采样取平均，降低面包板接触、电源纹波和 ADC 抖动带来的随机误差。
 constexpr uint16_t SAMPLE_COUNT = 128;
 
-// 每次采样之间留 2ms，让 ADC 读数和面包板节点电压有一点稳定时间。
+// 普通电阻测量每次采样间隔 2ms，兼顾稳定性和串口刷新速度。
 constexpr uint16_t SAMPLE_DELAY_MS = 2;
 
-// ESP32 开发板常见供电是 3.3V；这里只用于“没有开路校准时”的 DAC 理论估算。
-constexpr float IDEAL_DAC_FULL_SCALE_MV = 3300.0f;
+// 切换参考支路后等待节点稳定；纯电阻分压一般很快，但面包板/ADC 输入仍留一点余量。
+constexpr uint16_t RANGE_SETTLE_MS = 80;
 
-// 如果 TEST_X 电压已经达到开路电压的 98%，分母太小，按开路或超大量程处理。
+// 11dB 衰减下 ESP32 低端 150mV 以下不适合当精密结果；低于此值提示需要更低 Rref。
+constexpr float ADC_LOW_CONFIDENCE_MV = 150.0f;
+
+// 接近高电平时分母太小，按开路或超量程处理。
 constexpr float OPEN_RATIO = 0.98f;
 
-// 如果 TEST_X 电压低于 20mV，按短路或极小阻值处理，避免输出没有意义的小负数/抖动值。
-constexpr float SHORT_LIMIT_MV = 20.0f;
+// 自动分档阈值：100Ω～2kΩ 采用 1k 档，2kΩ～10kΩ 采用 10k 档。
+constexpr float AUTO_RANGE_SPLIT_OHM = 2000.0f;
+
+// RC 充电测量目标：到达最终电压的 63.2% 时，t ≈ R * C。
+constexpr float RC_TARGET_RATIO = 0.632f;
+
+// 100kΩ 充 100μF 的时间常数约 10s；这里给 35s 超时，够第一版手测。
+constexpr uint32_t RC_TIMEOUT_US = 35000000UL;
+
+// 启动 RC 测量前，TEST_X 必须已经被手动放电到这个电压以下。
+constexpr float RC_DISCHARGED_LIMIT_MV = 120.0f;
 
 /*
-  AdcSample 保存一次“平均后的 ADC 采样结果”。
-  - raw：ADC 原始码值，范围通常是 0~4095，用来观察底层读数是否正常。
-  - milliVolts：Arduino-ESP32 根据校准信息换算出来的毫伏值，更适合参与计算。
+  RefRange 描述一个参考电阻档位。
+  - name：串口显示用名字。
+  - pin：这个档位对应的 ESP32 GPIO。
+  - resistanceOhm：这个档位串联的参考电阻值。
+  - intendedUse：这个档位的用途说明，便于初学者对照接线。
+*/
+struct RefRange {
+  const char *name;
+  uint8_t pin;
+  float resistanceOhm;
+  const char *intendedUse;
+};
+
+// 四个最终方案档位，今天主要用 R1K/R10K/R100K。
+constexpr RefRange RANGE_1M = {"R1M", PIN_R_1M, R_1M_OHM, "high impedance probe / future use"};
+constexpr RefRange RANGE_100K = {"R100K", PIN_R_100K, R_100K_OHM, "large capacitor RC charge"};
+constexpr RefRange RANGE_10K = {"R10K", PIN_R_10K, R_10K_OHM, "2k-10k resistor range"};
+constexpr RefRange RANGE_1K = {"R1K", PIN_R_1K, R_1K_OHM, "100-2k resistor range"};
+
+// 统一保存所有可切换参考支路，方便“一键全部高阻”。
+constexpr uint8_t REF_PINS[] = {PIN_R_1M, PIN_R_100K, PIN_R_10K, PIN_R_1K};
+
+/*
+  AdcSample 保存一次平均后的 ADC 采样结果。
+  - raw：原始 ADC 码值，适合观察底层是否接近 0 或饱和。
+  - milliVolts：Arduino-ESP32 校准后的毫伏值，当前用于计算。
+  - linearMilliVolts：按 raw 线性换算出来的毫伏值，只做 debug 对照。
 */
 struct AdcSample {
   uint16_t raw;
   uint16_t milliVolts;
+  float linearMilliVolts;
 };
 
-// 当前使用的开路电压，单位是 mV；启动时先用理论值，用户可以通过串口命令 o 替换成实测值。
-float activeOpenVoltageMv = IDEAL_DAC_FULL_SCALE_MV * DAC_OUTPUT_CODE / 255.0f;
+/*
+  ResistanceResult 保存一次电阻测量的完整结果。
+  - valid：公式是否有效。
+  - warning：对低压、开路、超量程等边界情况的中文/英文短提示。
+*/
+struct ResistanceResult {
+  RefRange range;
+  AdcSample sample;
+  float resistanceOhm;
+  float ratio;
+  bool valid;
+  const char *warning;
+};
 
-// 标记当前开路电压来自理论估算还是来自用户手动开路校准，方便串口输出时判断可信度。
-bool hasMeasuredOpenVoltage = false;
+// =========================
+// 二、GPIO 支路控制
+// =========================
 
 /*
-  读取 ADC 平均值。
-  输入：无，函数内部固定读取 PIN_ADC。
-  输出：AdcSample，包含平均 raw 和平均 mV。
+  把单个参考支路切到高阻态。
+  输入：pin，某个参考支路 GPIO。
+  输出：无。
   核心逻辑：
-  - 每一轮同时读取 analogRead() 和 analogReadMilliVolts()。
-  - analogRead() 方便看原始 ADC 码值。
-  - analogReadMilliVolts() 会使用 Arduino-ESP32/ESP-IDF 提供的 ADC 校准能力，
-    比我们手写 raw * 3.3 / 4095 更适合不同 ESP32 芯片。
+  - pinMode(INPUT) 让 GPIO 不再主动输出高/低电平。
+  - digitalWrite(LOW) 用来避免后续误启内部上拉；这里不使用 INPUT_PULLUP。
+*/
+void setReferenceHighZ(uint8_t pin) {
+  pinMode(pin, INPUT);
+  digitalWrite(pin, LOW);
+}
+
+/*
+  关闭全部参考支路。
+  输入：无。
+  输出：无。
+  核心逻辑：
+  - 每次测量前先全部高阻，避免多个参考电阻同时接入 TEST_X 造成并联误差。
+*/
+void disableAllReferences() {
+  for (uint8_t i = 0; i < sizeof(REF_PINS) / sizeof(REF_PINS[0]); i++) {
+    setReferenceHighZ(REF_PINS[i]);
+  }
+}
+
+/*
+  启用一个参考电阻支路。
+  输入：range，要启用的档位。
+  输出：无。
+  核心逻辑：
+  - 先全部高阻。
+  - 再把选中 GPIO 输出 HIGH，让 3.3V 通过对应参考电阻送到 TEST_X。
+*/
+void enableReferenceHigh(const RefRange &range) {
+  disableAllReferences();
+  digitalWrite(range.pin, HIGH);
+  pinMode(range.pin, OUTPUT);
+  delay(RANGE_SETTLE_MS);
+}
+
+// =========================
+// 三、ADC 采样与计算
+// =========================
+
+/*
+  读取 TEST_X 的平均 ADC 值。
+  输入：无，固定读取 GPIO34。
+  输出：AdcSample。
+  核心逻辑：
+  - 同时读取 raw 和 calibrated mV。
+  - 额外打印 raw 线性换算值，帮助判断 analogReadMilliVolts() 在低压段的偏移。
 */
 AdcSample readAdcAverage() {
-  uint32_t rawSum = 0;      // 用 32 位累加，避免 128 次采样相加溢出。
-  uint32_t mvSum = 0;       // 毫伏值同样累加后取平均。
+  uint32_t rawSum = 0;
+  uint32_t mvSum = 0;
 
   for (uint16_t i = 0; i < SAMPLE_COUNT; i++) {
-    rawSum += analogRead(PIN_ADC);              // 读取原始 ADC 码值。
-    mvSum += analogReadMilliVolts(PIN_ADC);     // 读取校准后的毫伏值。
-    delay(SAMPLE_DELAY_MS);                     // 给模拟输入一点稳定时间。
+    rawSum += analogRead(PIN_ADC_TEST_X);
+    mvSum += analogReadMilliVolts(PIN_ADC_TEST_X);
+    delay(SAMPLE_DELAY_MS);
   }
 
-  AdcSample sample;                             // 用结构体把两个平均结果一起返回。
-  sample.raw = rawSum / SAMPLE_COUNT;           // 整数平均，足够用于串口观察。
-  sample.milliVolts = mvSum / SAMPLE_COUNT;     // 毫伏平均，后续用于电阻计算。
+  AdcSample sample;
+  sample.raw = rawSum / SAMPLE_COUNT;
+  sample.milliVolts = mvSum / SAMPLE_COUNT;
+  sample.linearMilliVolts = sample.raw * GPIO_HIGH_MV / ADC_RAW_FULL_SCALE;
   return sample;
 }
 
 /*
-  计算待测电阻。
+  根据分压公式计算电阻。
   输入：
-  - testVoltageMv：TEST_X 当前电压，单位 mV。
-  - openVoltageMv：开路时 TEST_X 电压，单位 mV。
-  输出：
-  - 待测电阻，单位 Ω。
+  - range：当前启用的参考电阻档位。
+  - sample：当前 ADC 采样结果。
+  输出：ResistanceResult。
   核心逻辑：
-  - 由分压公式 Rx = Rref * Vx / (Vopen - Vx) 反推。
-  - 调用前必须保证 openVoltageMv > testVoltageMv，否则公式分母无效。
+  - Vx = Vcc * Rx / (Rref + Rx)
+  - Rx = Rref * Vx / (Vcc - Vx)
+  - 这里第一版用 GPIO_HIGH_MV 作为 Vcc；后续可加入 Vcc 实测校准。
 */
-float calculateResistanceOhm(float testVoltageMv, float openVoltageMv) {
-  const float denominatorMv = openVoltageMv - testVoltageMv;  // 分压公式的分母。
-  return RREF_OHM * testVoltageMv / denominatorMv;            // 返回估算阻值。
+ResistanceResult calculateResistance(const RefRange &range, const AdcSample &sample) {
+  ResistanceResult result = {range, sample, 0.0f, 0.0f, false, "ok"};
+  const float vxMv = sample.milliVolts;
+
+  result.ratio = vxMv / GPIO_HIGH_MV;
+
+  if (vxMv < ADC_LOW_CONFIDENCE_MV) {
+    result.warning = "under_range_or_short";
+    return result;
+  }
+
+  if (vxMv >= GPIO_HIGH_MV * OPEN_RATIO) {
+    result.warning = "open_or_too_large";
+    return result;
+  }
+
+  if (GPIO_HIGH_MV <= vxMv) {
+    result.warning = "invalid_vcc";
+    return result;
+  }
+
+  result.resistanceOhm = range.resistanceOhm * vxMv / (GPIO_HIGH_MV - vxMv);
+  result.valid = true;
+  result.warning = "ok";
+  return result;
 }
 
 /*
-  打印当前串口帮助。
+  执行某个参考档的一次电阻测量。
+  输入：range，参考档位。
+  输出：ResistanceResult。
+  核心逻辑：
+  - 启用对应参考电阻。
+  - 读取 TEST_X。
+  - 套分压公式计算阻值。
+  - 测完后不立刻关闭，因为连续测量时保持支路稳定更方便；下一次 enable 会统一关闭。
+*/
+ResistanceResult measureResistanceOnRange(const RefRange &range) {
+  enableReferenceHigh(range);
+  const AdcSample sample = readAdcAverage();
+  return calculateResistance(range, sample);
+}
+
+// =========================
+// 四、串口输出
+// =========================
+
+/*
+  打印帮助信息。
   输入：无。
   输出：无，直接写 Serial。
-  核心逻辑：
-  - 把最关键的接线、命令和当前参数显示出来，避免每次都回头翻代码。
 */
 void printHelp() {
   Serial.println();
-  Serial.println(F("=== ESP32 resistor divider minimal loop ==="));
-  Serial.println(F("Wiring: GPIO25(DAC1) -- Rref 10k -- TEST_X -- Rx -- GND"));
-  Serial.println(F("ADC: GPIO34(ADC1) connected to TEST_X"));
-  Serial.println(F("Command h: show this help"));
-  Serial.println(F("Command i: use ideal DAC open voltage"));
-  Serial.println(F("Command o: record measured open voltage; remove Rx before sending o"));
-  Serial.print(F("Rref = "));
-  Serial.print(RREF_OHM, 1);
-  Serial.println(F(" ohm"));
-  Serial.print(F("DAC code = "));
-  Serial.println(DAC_OUTPUT_CODE);
-  Serial.print(F("Active Vopen = "));
-  Serial.print(activeOpenVoltageMv, 1);
-  Serial.println(hasMeasuredOpenVoltage ? F(" mV measured") : F(" mV ideal"));
+  Serial.println(F("=== ESP32 LCR tester bench firmware: GPIO ranges, no DAC ==="));
+  Serial.println(F("Wiring: selected GPIO -- Rref -- TEST_X -- DUT -- GND"));
+  Serial.println(F("ADC: GPIO34 connected to TEST_X"));
+  Serial.println(F("GPIO25=1M, GPIO26=100k, GPIO27=10k, GPIO14=1k"));
+  Serial.println(F("Command 1: measure resistor with 1k reference, for 100-2k ohm"));
+  Serial.println(F("Command 0: measure resistor with 10k reference, for 2k-10k ohm"));
+  Serial.println(F("Command a: auto resistor range, split near 2k ohm"));
+  Serial.println(F("Command c: capacitor RC charge with 100k reference; discharge cap first"));
+  Serial.println(F("Command h: show help"));
   Serial.println();
 }
 
 /*
-  记录真实开路电压。
-  输入：无，但使用前用户必须把待测电阻 Rx 拔掉。
-  输出：无，成功时更新 activeOpenVoltageMv。
-  核心逻辑：
-  - 读取当前 TEST_X 电压。
-  - 如果电压明显低于理论 DAC 输出，说明 Rx 可能还接着，拒绝把这个值当开路电压。
-  - 这样可以避免把“10k/10k 分压后的约一半电压”误存成 Vopen，导致后续计算全错。
+  打印一次电阻测量结果。
+  输入：result，电阻测量结果。
+  输出：无，直接写 Serial。
 */
-void recordMeasuredOpenVoltage() {
-  const AdcSample sample = readAdcAverage();                                    // 读取当前 TEST_X。
-  const float idealOpenMv = IDEAL_DAC_FULL_SCALE_MV * DAC_OUTPUT_CODE / 255.0f; // 计算理论开路值。
-  const float minimumReasonableOpenMv = idealOpenMv * 0.70f;                    // 低于 70% 基本不像开路。
+void printResistanceResult(const ResistanceResult &result) {
+  Serial.print(F("range="));
+  Serial.print(result.range.name);
+  Serial.print(F(" Rref="));
+  Serial.print(result.range.resistanceOhm, 0);
+  Serial.print(F("ohm | raw="));
+  Serial.print(result.sample.raw);
+  Serial.print(F(" | mv_cal="));
+  Serial.print(result.sample.milliVolts);
+  Serial.print(F("mV | mv_linear="));
+  Serial.print(result.sample.linearMilliVolts, 1);
+  Serial.print(F("mV | ratio="));
+  Serial.print(result.ratio, 4);
+  Serial.print(F(" | status="));
+  Serial.print(result.warning);
 
-  if (sample.milliVolts < minimumReasonableOpenMv) {
-    Serial.println(F("[WARN] Open calibration rejected."));
-    Serial.print(F("Measured TEST_X = "));
-    Serial.print(sample.milliVolts);
-    Serial.println(F(" mV, too low for open circuit."));
-    Serial.println(F("Please remove Rx between TEST_X and GND, then send command o again."));
+  if (result.valid) {
+    Serial.print(F(" | Rx="));
+    Serial.print(result.resistanceOhm, 1);
+    Serial.print(F("ohm"));
+  }
+
+  Serial.println();
+}
+
+/*
+  自动分档电阻测量。
+  输入：无。
+  输出：无，直接打印串口。
+  核心逻辑：
+  - 先使用 1k 档，因为它最适合今天正在测的 220Ω/1kΩ/1.8kΩ。
+  - 如果 1k 档估算值小于 2kΩ，就采用 1k 档结果。
+  - 如果 1k 档结果大于等于 2kΩ，再切换到 10k 档重测。
+*/
+void measureResistanceAuto() {
+  ResistanceResult lowRange = measureResistanceOnRange(RANGE_1K);
+  printResistanceResult(lowRange);
+
+  if (lowRange.valid && lowRange.resistanceOhm < AUTO_RANGE_SPLIT_OHM) {
+    Serial.println(F("auto_decision=use_R1K"));
     return;
   }
 
-  activeOpenVoltageMv = sample.milliVolts;     // 保存真实开路电压，后续测量全部用它。
-  hasMeasuredOpenVoltage = true;               // 标记这个 Vopen 来自实测。
+  ResistanceResult midRange = measureResistanceOnRange(RANGE_10K);
+  printResistanceResult(midRange);
+  Serial.println(F("auto_decision=use_R10K"));
+}
 
-  Serial.print(F("[OK] Measured Vopen recorded: "));
-  Serial.print(activeOpenVoltageMv, 1);
-  Serial.println(F(" mV"));
+// =========================
+// 五、大电容 RC 充电测试
+// =========================
+
+/*
+  读取一次快速 ADC 毫伏值。
+  输入：无。
+  输出：当前 TEST_X 毫伏值。
+  核心逻辑：
+  - RC 计时不适合每个点都做 128 次平均，否则时间会被采样过程拖长。
+  - 这里用 analogReadMilliVolts() 直接读单点，满足第一版观察充电时间。
+*/
+uint16_t readAdcMilliVoltsFast() {
+  return analogReadMilliVolts(PIN_ADC_TEST_X);
 }
 
 /*
-  恢复使用理论 DAC 开路电压。
+  执行 100kΩ 参考电阻的大电容 RC 充电测量。
   输入：无。
-  输出：无，更新 activeOpenVoltageMv。
+  输出：无，直接打印串口。
+  使用步骤：
+  - 把电容接在 TEST_X 和 GND 之间。
+  - 手动短接 TEST_X 到 GND 约 1~3 秒放电。
+  - 松开放电短接。
+  - 串口发送 c。
   核心逻辑：
-  - 当你现在不想拔待测电阻，只想先看 10k/10k 是否大致闭环时，使用理论值最省事。
+  - 确认起始电压足够低。
+  - GPIO26 输出 HIGH，经 100kΩ 给电容充电。
+  - 记录 TEST_X 到达 0.632 * 3300mV 的时间。
+  - C = t / R。
 */
-void useIdealOpenVoltage() {
-  activeOpenVoltageMv = IDEAL_DAC_FULL_SCALE_MV * DAC_OUTPUT_CODE / 255.0f;
-  hasMeasuredOpenVoltage = false;
+void measureCapacitanceRc100k() {
+  disableAllReferences();
+  delay(100);
 
-  Serial.print(F("[OK] Using ideal Vopen: "));
-  Serial.print(activeOpenVoltageMv, 1);
-  Serial.println(F(" mV"));
+  const uint16_t startMv = readAdcMilliVoltsFast();
+  if (startMv > RC_DISCHARGED_LIMIT_MV) {
+    Serial.print(F("cap_status=not_discharged | start_mv="));
+    Serial.print(startMv);
+    Serial.println(F(" | please short TEST_X to GND, release it, then send c again"));
+    return;
+  }
+
+  const float targetMv = GPIO_HIGH_MV * RC_TARGET_RATIO;
+  Serial.print(F("cap_start | Rcharge=100000ohm | target_mv="));
+  Serial.print(targetMv, 1);
+  Serial.print(F(" | start_mv="));
+  Serial.println(startMv);
+
+  enableReferenceHigh(RANGE_100K);
+  const uint32_t startUs = micros();
+  uint32_t elapsedUs = 0;
+  uint16_t currentMv = 0;
+
+  while (elapsedUs < RC_TIMEOUT_US) {
+    currentMv = readAdcMilliVoltsFast();
+    elapsedUs = micros() - startUs;
+
+    if (currentMv >= targetMv) {
+      const float elapsedSeconds = elapsedUs / 1000000.0f;
+      const float capacitanceFarad = elapsedSeconds / R_100K_OHM;
+      const float capacitanceMicroFarad = capacitanceFarad * 1000000.0f;
+
+      Serial.print(F("cap_status=ok | elapsed_ms="));
+      Serial.print(elapsedUs / 1000.0f, 2);
+      Serial.print(F(" | final_mv="));
+      Serial.print(currentMv);
+      Serial.print(F(" | C="));
+      Serial.print(capacitanceMicroFarad, 3);
+      Serial.println(F("uF"));
+      disableAllReferences();
+      return;
+    }
+
+    delayMicroseconds(200);
+  }
+
+  Serial.print(F("cap_status=timeout | elapsed_ms="));
+  Serial.print(elapsedUs / 1000.0f, 2);
+  Serial.print(F(" | last_mv="));
+  Serial.println(currentMv);
+  disableAllReferences();
 }
+
+// =========================
+// 六、串口命令与 Arduino 入口
+// =========================
 
 /*
   处理串口命令。
-  输入：无，直接从 Serial 读取用户输入。
+  输入：无。
   输出：无。
-  核心逻辑：
-  - 非阻塞读取，避免因为等待串口输入而停止测量。
-  - 只处理 h/i/o 三个命令，其他字符忽略并提示。
 */
 void handleSerialCommands() {
   while (Serial.available() > 0) {
-    const char command = Serial.read();       // 读取一个字符命令。
+    const char command = Serial.read();
 
     if (command == 'h' || command == 'H') {
       printHelp();
-    } else if (command == 'i' || command == 'I') {
-      useIdealOpenVoltage();
-    } else if (command == 'o' || command == 'O') {
-      recordMeasuredOpenVoltage();
+    } else if (command == '1') {
+      printResistanceResult(measureResistanceOnRange(RANGE_1K));
+    } else if (command == '0') {
+      printResistanceResult(measureResistanceOnRange(RANGE_10K));
+    } else if (command == 'a' || command == 'A') {
+      measureResistanceAuto();
+    } else if (command == 'c' || command == 'C') {
+      measureCapacitanceRc100k();
     } else if (command == '\r' || command == '\n' || command == ' ') {
-      // 串口监视器经常会发送换行或空格；这些字符不是错误，直接忽略。
+      // 串口工具可能自动附带换行或空格；这些字符直接忽略。
     } else {
-      Serial.print(F("[WARN] Unknown command: "));
+      Serial.print(F("unknown_command="));
       Serial.println(command);
       Serial.println(F("Use h for help."));
     }
@@ -209,72 +451,20 @@ void handleSerialCommands() {
 }
 
 /*
-  打印一次测量结果。
-  输入：无，内部读取 ADC 并使用当前 activeOpenVoltageMv 计算。
-  输出：无，直接写 Serial。
-  核心逻辑：
-  - 先输出 raw/mV，方便看硬件是否接对。
-  - 再根据 TEST_X 和 Vopen 的关系判断短路、开路或正常阻值。
-*/
-void printMeasurement() {
-  const AdcSample sample = readAdcAverage();      // 读取当前 TEST_X 平均电压。
-  const float testVoltageMv = sample.milliVolts;  // 转成 float，方便后续公式计算。
-
-  Serial.print(F("raw="));
-  Serial.print(sample.raw);
-  Serial.print(F(" | Vx="));
-  Serial.print(testVoltageMv, 1);
-  Serial.print(F("mV | Vopen="));
-  Serial.print(activeOpenVoltageMv, 1);
-  Serial.print(hasMeasuredOpenVoltage ? F("mV(measured)") : F("mV(ideal)"));
-  Serial.print(F(" | status="));
-
-  if (testVoltageMv <= SHORT_LIMIT_MV) {
-    Serial.println(F("short_or_too_small"));
-    return;
-  }
-
-  if (testVoltageMv >= activeOpenVoltageMv * OPEN_RATIO) {
-    Serial.println(F("open_or_too_large"));
-    return;
-  }
-
-  if (activeOpenVoltageMv <= testVoltageMv) {
-    Serial.println(F("invalid_vopen"));
-    return;
-  }
-
-  const float rxOhm = calculateResistanceOhm(testVoltageMv, activeOpenVoltageMv); // 正常区间才计算阻值。
-  const float ratio = testVoltageMv / activeOpenVoltageMv;                        // 10k/10k 时理论约 0.5。
-
-  Serial.print(F("ok | Rx="));
-  Serial.print(rxOhm, 1);
-  Serial.print(F(" ohm | Vx/Vopen="));
-  Serial.println(ratio, 4);
-}
-
-/*
   Arduino 初始化入口。
   输入：无。
   输出：无。
-  核心逻辑：
-  - 打开串口。
-  - 配置 ADC 分辨率和衰减。
-  - 配置 DAC 输出。
-  - 打印帮助信息。
 */
 void setup() {
-  Serial.begin(115200);                         // PlatformIO 串口监视器也使用 115200。
-  delay(1000);                                  // 等 USB 串口稳定，避免开头几行丢失。
+  Serial.begin(115200);
+  delay(1000);
 
-  pinMode(PIN_ADC, INPUT);                      // GPIO34 是输入脚，这里显式标出来便于阅读。
-  analogReadResolution(12);                     // ESP32 Arduino 常用 12 位 ADC：0~4095。
-  analogSetPinAttenuation(PIN_ADC, ADC_11db);   // 11dB 衰减适合读取接近 3.3V 的电压范围。
+  pinMode(PIN_ADC_TEST_X, INPUT);
+  analogReadResolution(12);
+  analogSetPinAttenuation(PIN_ADC_TEST_X, ADC_11db);
 
-  dacWrite(PIN_DAC, DAC_OUTPUT_CODE);           // 启动 DAC1 输出测试电压。
-  delay(300);                                   // 给 DAC 输出和分压节点一点稳定时间。
-
-  printHelp();                                  // 上电后先打印接线和命令说明。
+  disableAllReferences();
+  printHelp();
 }
 
 /*
@@ -282,17 +472,17 @@ void setup() {
   输入：无。
   输出：无。
   核心逻辑：
-  - 每轮先处理用户串口命令。
-  - 每约 1 秒打印一次测量结果。
+  - 默认每 1 秒自动测一次电阻。
+  - 串口命令可以随时触发指定档位或 RC 充电测试。
 */
 void loop() {
-  handleSerialCommands();                       // 非阻塞处理 h/i/o 命令。
+  handleSerialCommands();
 
-  static uint32_t lastPrintMs = 0;              // 记录上一次打印时间。
-  const uint32_t nowMs = millis();              // 获取当前运行毫秒数。
+  static uint32_t lastAutoPrintMs = 0;
+  const uint32_t nowMs = millis();
 
-  if (nowMs - lastPrintMs >= 1000) {
-    lastPrintMs = nowMs;                        // 更新时间戳，保证约 1 秒输出一次。
-    printMeasurement();                         // 输出当前测量结果。
+  if (nowMs - lastAutoPrintMs >= 1000) {
+    lastAutoPrintMs = nowMs;
+    measureResistanceAuto();
   }
 }
