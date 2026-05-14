@@ -61,6 +61,8 @@
 - 新增 LM393 独立诊断：`j` 命令不走 LC/敲钟，而是用 GPIO26 + 100kΩ 让 TEST_X 从低电压慢慢上升，同时打印 GPIO32 电平。它用于确认 LM393 是否能在 TEST_X 跨过 VREF 时翻转；如果不翻转，后续应优先排 LM393 硬件链路。
 - 敲钟法实验实测 2：新版 `g` 增加 `pulse_only/connected/charge_then_relay`、GPIO32 高低样本、边沿时间、中断捕捉和 Lref 接入后毫秒级电压曲线。`pulse_only` 显示 TEST_X 可由 `142mV` 被 GPIO17+220Ω 打到 `3113mV`，GPIO32 出现 1 次阈值翻转；`connected` 仍 `edges=0`；`charge_then_relay` 只有 1 次边沿；中断捕捉 `edges=0`；Lref 接入后电压从 `3113mV` 缓慢降到约 `2339mV/200ms`，没有出现可计频高速振铃。
 - Lref 直流夹位实测：新增 `u` 命令后，结果为 `off_100k_mv=3113 | on_100k_mv=3113 | on_1k_mv=3113 | off_1k_mv=3113`，状态 `not_clamping_check_relay_contact_lref_inductor_gnd_or_wrong_node`。如果 Lref 真的接成 `TEST_X -> 1mH -> GND`，吸合后用 1k 上拉也不应到 3.1V，因此下一步优先查 Lref 继电器触点、电感本体、GND 端和是否接错 NO/NC/COM。
+- 用户蜂鸣档复核：电感两端导通，电感到 GND 导通，电感到 NO2 导通，继电器吸合时 NO2 到 COM 导通，COM 到 TEST_X 导通。该证据说明静态通断链路看起来是通的，因此问题转向“固件吸合的是不是同一继电器通道、NO2 对应 IN 几、以及蜂鸣档 TEST_X 是否等于 ADC 所在 TEST_X”。
+- Lref 长窗口诊断：新版 `u` 打印继电器控制脚和强制放电对照。实测 `lref_gpio19=0 active_level=0`，说明代码确实在拉低 GPIO19；`cref_gpio18=1` 表示 Cref 路释放；`forced_discharge_1k_mv=142` 说明 ADC/TEST_X/GND 参考本身能被 GPIO16 拉低；但 `on_1k_mv=3113` 仍显示 Lref ON 时没有把 ADC 所见 TEST_X 钳到低电平。下一步最优先核对继电器模块通道映射：NO2/COM2 是否真的由 IN2/GPIO19 控制，以及蜂鸣档所量的 TEST_X 是否和 GPIO34 ADC 保护电阻后的 TEST_X 是同一点。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。
