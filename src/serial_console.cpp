@@ -5,6 +5,7 @@
 #include "measure_capacitor.h"
 #include "measure_esr.h"
 #include "measure_lc.h"
+#include "measure_ringdown.h"
 #include "measure_resistor.h"
 #include "records.h"
 #include "web_server.h"
@@ -37,6 +38,7 @@ void printConsoleHelp() {
   Serial.println(F("  x : full auto identify R/C/L according to final plan"));
   Serial.println(F("  l : measure inductor by LC frequency, Cref relay"));
   Serial.println(F("  k : measure small capacitor by LC frequency, Lref relay"));
+  Serial.println(F("  g : ringdown experiment, ESR pulse knocks Lref + DUT capacitor"));
   Serial.println(F("  t : relay actuation diagnostic, Cref/Lref active windows"));
   Serial.println(F("  y : LC input GPIO32 level diagnostic"));
   Serial.println(F("  z : RC charge waveform diagnostic, GPIO26 + 100k"));
@@ -100,6 +102,11 @@ void handleSerialConsole() {
     } else if (command == 'k' || command == 'K') {
       autoResistancePrintEnabled = false;
       const MeasurementResult result = measureSmallCapacitorWithLref();
+      recordsAdd(result);
+      printMeasurementResult(result);
+    } else if (command == 'g' || command == 'G') {
+      autoResistancePrintEnabled = false;
+      const MeasurementResult result = measureSmallCapacitorByRingdownExperiment();
       recordsAdd(result);
       printMeasurementResult(result);
     } else if (command == 't' || command == 'T') {
