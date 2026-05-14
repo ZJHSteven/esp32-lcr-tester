@@ -66,6 +66,7 @@
 - 根因修复：用户观察串口 `t` 时物理 CH2 先闭合、CH1 后闭合，而代码原本认为 `t` 先触发 Cref(GPIO18)、再触发 Lref(GPIO19)。结合 Lref 实物接在 NO2/CH2，确认逻辑映射反了。已改为 `PIN_RELAY_LREF=18`、`PIN_RELAY_CREF=19`，并更新串口引脚打印。
 - 映射修复后验证：新版 `u` 输出 `on_no_pull_mv=142 | on_100k_mv=142 | on_1k_mv=142 | off_1k_mv=3113 | forced_discharge_1k_mv=142`，状态 `ok_low_impedance_path_present`，说明 Lref 现在确实能把 TEST_X 低阻钳到 GND。
 - 映射修复后敲钟复测：新版 `g` 中 `connected` 模式已变为 `mv=142/144/142`，说明 Lref 直流低阻真实接入；`charge_then_relay` 中断捕捉到 `edges=23`，但边沿集中在约 `6766~6778us`，估算 `297kHz`，更像继电器触点弹跳或比较器毛刺，不像 1mH+100nF 理论约 15.9kHz 的 LC 振铃。当前结论：通道映射问题已修复，敲钟法还没得到可用振铃。
+- 本轮 100nF 实物复测：上传当前固件后发送 `g`，`pulse_only` 能把 TEST_X 从 `142mV` 打到 `3113mV`，说明 GPIO17 注入和 LM393 单次阈值翻转链路可用；`connected` 只有约 1 个边沿，说明 Lref 已接入时没有稳定自由振铃；`charge_then_relay` 有 `7~11` 个边沿，但估算为 `75kHz~111kHz`、反推 `4.503nF~2.052nF`，明显不是当前 100nF DUT 的 LC 周期。已把 `g` 的判定收紧：未验证边沿只显示 `C_untrusted`，不再作为有效 `measurement.value`。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。
@@ -81,3 +82,4 @@
 - 坑11：`l/k` 返回 `no_frequency` 时不要继续调公式，先确认继电器触点真的接入标准件、LM393 输出有 3.3V 上拉、GPIO32 能看到跳变。
 - 坑12：`t` 只能证明 ESP32 控制脚拉低，不能证明继电器触点闭合；必须用耳朵听或万用表量 COM-NO。
 - 坑13：`g` 看到 GPIO17 能把 TEST_X 拉到 3113mV 时，如果 Lref 理论上已经接到 GND，这反而说明 Lref 直流接入不成立；先跑 `u` 或用万用表量 TEST_X-GND 电阻，不要继续只调振铃参数。
+- 坑14：`charge_then_relay` 的密集边沿很可能来自继电器触点弹跳或 LM393 毛刺；除非 `connected` 模式能稳定出现接近 1mH+100nF 理论约 15.9kHz 的多边沿，否则不能把这些边沿换算成电容值。

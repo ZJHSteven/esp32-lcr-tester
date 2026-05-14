@@ -67,6 +67,7 @@ struct RingdownCapture {
   uint16_t chargedMv;
   uint16_t afterMv;
   uint32_t printedEdgeTimes[RINGDOWN_PRINT_EDGE_COUNT];
+  bool validatedAsLcRingdown;
 };
 
 constexpr RingdownTrial RINGDOWN_TRIALS[] = {
@@ -176,6 +177,26 @@ static float capacitanceNfFromFrequency(float frequencyHz) {
   const float omega = 2.0f * PI * frequencyHz;
   const float capacitanceFarad = 1.0f / (omega * omega * LC_LREF_HENRY);
   return capacitanceFarad * 1000000000.0f;
+}
+
+/*
+  判断一组边沿能不能临时作为“可信 LC 衰减振铃”。
+  输入：
+  - capture：本档实验捕捉到的边沿、电平和频率摘要。
+  - mode：实验模式，决定这组边沿是否有资格反推电容。
+  输出：
+  - true 表示可以把 frequencyHz 代入 LC 公式。
+  - false 表示只能作为诊断日志，不能当成测量结果。
+  为什么要这么保守：
+  - `pulse_only` 不接 Lref，只能证明 GPIO17 和 LM393/GPIO32 能单次翻转。
+  - `charge_then_relay` 的边沿发生在继电器闭合瞬间，实测容易混入触点弹跳和比较器毛刺。
+  - 真正接近“敲钟法”的只有 `connected`：Lref 已经接入，GPIO17 敲一下后释放，再观察自由衰减。
+*/
+static bool isValidatedLcRingdown(const RingdownCapture &capture, const char *mode) {
+  if (capture.edgeCount < 4 || capture.frequencyHz < LC_MIN_VALID_FREQUENCY_HZ) {
+    return false;
+  }
+  return strcmp(mode, "connected") == 0;
 }
 
 /*
@@ -418,6 +439,7 @@ static RingdownCapture runOneRingdownTrial(const RingdownTrial &trial) {
     capture.afterMv = readAdcMilliVoltsFast();
     capture.frequencyHz = estimateFrequencyFromEdges(edgeTimes, capture.edgeCount);
     capture.capacitanceNf = capacitanceNfFromFrequency(capture.frequencyHz);
+    capture.validatedAsLcRingdown = isValidatedLcRingdown(capture, trial.mode);
     return capture;
   }
 
@@ -438,6 +460,7 @@ static RingdownCapture runOneRingdownTrial(const RingdownTrial &trial) {
     capture.afterMv = readAdcMilliVoltsFast();
     capture.frequencyHz = estimateFrequencyFromEdges(edgeTimes, capture.edgeCount);
     capture.capacitanceNf = capacitanceNfFromFrequency(capture.frequencyHz);
+    capture.validatedAsLcRingdown = isValidatedLcRingdown(capture, trial.mode);
     return capture;
   }
 
@@ -457,6 +480,7 @@ static RingdownCapture runOneRingdownTrial(const RingdownTrial &trial) {
   capture = edgeCapture;
   capture.frequencyHz = estimateFrequencyFromEdges(edgeTimes, capture.edgeCount);
   capture.capacitanceNf = capacitanceNfFromFrequency(capture.frequencyHz);
+  capture.validatedAsLcRingdown = isValidatedLcRingdown(capture, trial.mode);
   return capture;
 }
 
@@ -490,7 +514,10 @@ MeasurementResult measureSmallCapacitorByRingdownExperiment() {
     const RingdownCapture capture = runOneRingdownTrial(trial);
     printRingdownTrialSummary(trial, capture);
 
-    if (capture.edgeCount > bestCapture.edgeCount) {
+    if (capture.validatedAsLcRingdown && !bestCapture.validatedAsLcRingdown) {
+      bestCapture = capture;
+      bestTrial = trial;
+    } else if (capture.validatedAsLcRingdown == bestCapture.validatedAsLcRingdown && capture.edgeCount > bestCapture.edgeCount) {
       bestCapture = capture;
       bestTrial = trial;
     }
@@ -501,7 +528,9 @@ MeasurementResult measureSmallCapacitorByRingdownExperiment() {
   runInterruptChargeThenRelayProbe();
   runLrefDischargeShapeProbe();
 
-  MeasurementResult result = makeEmptyResult(ComponentType::SmallCapacitor, bestCapture.edgeCount >= 4 ? "ringdown_detected" : "no_ringdown_edges");
+  MeasurementResult result = makeEmptyResult(
+    ComponentType::SmallCapacitor,
+    bestCapture.validatedAsLcRingdown ? "ringdown_validated" : (bestCapture.edgeCount >= 4 ? "ringdown_edges_unvalidated" : "no_ringdown_edges"));
   result.frequencyHz = bestCapture.frequencyHz;
 
   Serial.print(F("ringdown_best | pulse_us="));
@@ -516,13 +545,17 @@ MeasurementResult measureSmallCapacitorByRingdownExperiment() {
   Serial.print(bestCapture.frequencyHz, 2);
   Serial.print(F("Hz"));
 
-  if (bestCapture.frequencyHz >= LC_MIN_VALID_FREQUENCY_HZ) {
+  if (bestCapture.validatedAsLcRingdown) {
     result.value = bestCapture.capacitanceNf;
     result.unit = "nF";
     result.status = "ok_ringdown_experiment";
     Serial.print(F(" | C="));
     Serial.print(result.value, 3);
     Serial.print(F("nF"));
+  } else if (bestCapture.frequencyHz >= LC_MIN_VALID_FREQUENCY_HZ) {
+    Serial.print(F(" | C_untrusted="));
+    Serial.print(bestCapture.capacitanceNf, 3);
+    Serial.print(F("nF | verdict=unvalidated_edges_not_lc_value"));
   }
 
   Serial.println();
