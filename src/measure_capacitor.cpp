@@ -55,9 +55,11 @@ MeasurementResult measureCapacitanceWithRc100kResult(uint32_t timeoutUs) {
     return result;
   }
 
-  const float targetMv = GPIO_HIGH_MV * RC_TARGET_RATIO;
+  const float targetMv = RC_ADC_FULL_SCALE_MV * RC_TARGET_RATIO;
   Serial.print(F("cap_charge | Rcharge=100000ohm | target_mv="));
   Serial.print(targetMv, 1);
+  Serial.print(F(" | full_scale_mv="));
+  Serial.print(RC_ADC_FULL_SCALE_MV, 1);
   Serial.print(F(" | start_mv="));
   Serial.println(afterDischargeMv);
 
