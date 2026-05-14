@@ -17,6 +17,7 @@
 constexpr uint32_t RINGDOWN_CAPTURE_US = 16000;
 constexpr uint32_t RINGDOWN_RELAY_CAPTURE_US = 60000;
 constexpr uint8_t RINGDOWN_MAX_EDGES = 24;
+constexpr uint8_t RINGDOWN_PRINT_EDGE_COUNT = 8;
 constexpr uint16_t RINGDOWN_SAMPLE_DELAY_US = 1;
 
 struct RingdownTrial {
@@ -29,14 +30,24 @@ struct RingdownCapture {
   uint8_t edgeCount;
   int startLevel;
   int endLevel;
+  uint16_t highSamples;
+  uint16_t lowSamples;
+  uint16_t transitions;
   float frequencyHz;
   float capacitanceNf;
   uint16_t beforeMv;
   uint16_t chargedMv;
   uint16_t afterMv;
+  uint32_t printedEdgeTimes[RINGDOWN_PRINT_EDGE_COUNT];
 };
 
 constexpr RingdownTrial RINGDOWN_TRIALS[] = {
+  {"pulse_only", 50, 0},
+  {"pulse_only", 100, 0},
+  {"pulse_only", 250, 0},
+  {"pulse_only", 500, 0},
+  {"pulse_only", 1000, 0},
+  {"pulse_only", 3000, 0},
   {"connected", 50, 0},
   {"connected", 100, 0},
   {"connected", 250, 0},
@@ -57,6 +68,10 @@ constexpr RingdownTrial RINGDOWN_TRIALS[] = {
   - LM393 输出已经是数字信号，所以这里先用 digitalRead() 做最简单的实验验证。
   - 100nF + 1mH 理论频率约 15.9kHz，周期约 62.8us；
     2us 采样间隔足以粗略抓到边沿，但不是高精度示波器。
+  - 同时统计高/低样本数，这比单纯 edgeCount 更好读：
+    如果 highSamples 很多、lowSamples 很少，说明比较器输出基本固定高；
+    如果 lowSamples 很多、highSamples 很少，说明比较器输出基本固定低；
+    如果两者都有但 edgeCount 仍低，说明可能只有一次阈值翻转，不是 LC 振铃。
 */
 static RingdownCapture captureLcInputEdges(uint32_t *edgeTimes, uint8_t maxEdges, uint32_t captureWindowUs) {
   RingdownCapture capture = {};
@@ -67,9 +82,18 @@ static RingdownCapture captureLcInputEdges(uint32_t *edgeTimes, uint8_t maxEdges
 
   while (micros() - startUs < captureWindowUs && edgeCount < maxEdges) {
     const int level = digitalRead(PIN_LC_FREQ_INPUT);
+    if (level == HIGH) {
+      capture.highSamples++;
+    } else {
+      capture.lowSamples++;
+    }
     if (level != previousLevel) {
       edgeTimes[edgeCount] = micros() - startUs;
+      if (edgeCount < RINGDOWN_PRINT_EDGE_COUNT) {
+        capture.printedEdgeTimes[edgeCount] = edgeTimes[edgeCount];
+      }
       edgeCount++;
+      capture.transitions++;
       previousLevel = level;
     }
     delayMicroseconds(RINGDOWN_SAMPLE_DELAY_US);
@@ -146,6 +170,12 @@ static void printRingdownTrialSummary(const RingdownTrial &trial, const Ringdown
   Serial.print(capture.endLevel);
   Serial.print(F(" | edges="));
   Serial.print(capture.edgeCount);
+  Serial.print(F(" | high_samples="));
+  Serial.print(capture.highSamples);
+  Serial.print(F(" | low_samples="));
+  Serial.print(capture.lowSamples);
+  Serial.print(F(" | transitions="));
+  Serial.print(capture.transitions);
   Serial.print(F(" | mv="));
   Serial.print(capture.beforeMv);
   Serial.print('/');
@@ -156,7 +186,22 @@ static void printRingdownTrialSummary(const RingdownTrial &trial, const Ringdown
   Serial.print(capture.frequencyHz, 2);
   Serial.print(F("Hz | C="));
   Serial.print(capture.capacitanceNf, 3);
-  Serial.println(F("nF"));
+  Serial.print(F("nF | edge_times_us="));
+  if (capture.edgeCount == 0) {
+    Serial.println(F("none"));
+    return;
+  }
+  const uint8_t printCount = capture.edgeCount < RINGDOWN_PRINT_EDGE_COUNT ? capture.edgeCount : RINGDOWN_PRINT_EDGE_COUNT;
+  for (uint8_t i = 0; i < printCount; i++) {
+    if (i > 0) {
+      Serial.print(',');
+    }
+    Serial.print(capture.printedEdgeTimes[i]);
+  }
+  if (capture.edgeCount > RINGDOWN_PRINT_EDGE_COUNT) {
+    Serial.print(F(",..."));
+  }
+  Serial.println();
 }
 
 /*
@@ -180,6 +225,29 @@ static RingdownCapture runOneRingdownTrial(const RingdownTrial &trial) {
   delay(5);
 
   capture.beforeMv = readAdcMilliVoltsFast();
+
+  if (strcmp(trial.mode, "pulse_only") == 0) {
+    /*
+      pulse_only 是“先别谈 LC，只验证注入链路”的实验。
+      - 不吸合 Lref，避免 1mH 电感直流低阻把 TEST_X 压到地。
+      - GPIO17 通过 220Ω 输出 HIGH，同时立刻采 GPIO32。
+      - 如果这里都看不到 TEST_X 被充高或 GPIO32 翻转，就说明 ESR 脉冲支路、
+        TEST_X 夹具、LM393 输入/阈值这几项至少有一项还没跑通。
+    */
+    setRelaysIdle();
+    delay(5);
+    const uint16_t beforeMv = capture.beforeMv;
+    setEsrPulseLevel(true);
+    capture = captureLcInputEdges(edgeTimes, RINGDOWN_MAX_EDGES, trial.pulseUs);
+    capture.beforeMv = beforeMv;
+    capture.chargedMv = readAdcMilliVoltsFast();
+    setEsrPulseHighZ();
+    delayMicroseconds(100);
+    capture.afterMv = readAdcMilliVoltsFast();
+    capture.frequencyHz = estimateFrequencyFromEdges(edgeTimes, capture.edgeCount);
+    capture.capacitanceNf = capacitanceNfFromFrequency(capture.frequencyHz);
+    return capture;
+  }
 
   if (strcmp(trial.mode, "charge_then_relay") == 0) {
     setRelaysIdle();
