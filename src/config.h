@@ -1,0 +1,103 @@
+#pragma once
+
+#include <Arduino.h>
+
+/*
+  文件作用：
+  - 本文件集中保存“正式原理图”里所有会被固件使用的硬件配置。
+  - 这样做的好处是：后面如果某根线在面包板上改到别的 GPIO，
+    只需要先来这里改一个常量，不需要在多个 .cpp 文件里到处找。
+  - 本项目当前处于 bring-up 阶段，配置值会频繁跟着真实接线校准；
+    因此把引脚、参考电阻、阈值都集中放在这里，最容易复查。
+*/
+
+// =========================
+// 一、TEST_X 与慢速测量引脚
+// =========================
+
+// GPIO34 是 ESP32 的 ADC1 输入脚之一，只能输入，不能输出；正式原理图把它接到 TEST_X。
+constexpr uint8_t PIN_ADC_TEST_X = 34;
+
+// 四个参考电阻支路：GPIO 输出 HIGH 时，通过对应参考电阻把 TEST_X 拉向 3.3V。
+constexpr uint8_t PIN_R_1M = 25;
+constexpr uint8_t PIN_R_100K = 26;
+constexpr uint8_t PIN_R_10K = 27;
+constexpr uint8_t PIN_R_1K = 14;
+
+// =========================
+// 二、正式原理图新增控制引脚
+// =========================
+
+// GPIO16 控制放电 NMOS。HIGH 表示打开 NMOS，把 TEST_X 快速拉到 GND；LOW 表示关闭放电。
+constexpr uint8_t PIN_DISCHARGE_MOS = 16;
+
+// GPIO17 通过 220Ω 接到 TEST_X，用于后续 ESR 趋势脉冲；当前 bring-up 默认保持高阻。
+constexpr uint8_t PIN_ESR_PULSE = 17;
+
+// GPIO18 / GPIO19 控制 5V 四路继电器模块的 IN1 / IN2，用于接入 Cref / Lref。
+// 当前开路、电阻、电容调试阶段不吸合继电器，避免把 LC 支路误并到 TEST_X。
+constexpr uint8_t PIN_RELAY_CREF = 18;
+constexpr uint8_t PIN_RELAY_LREF = 19;
+
+// =========================
+// 三、参考电阻标称值
+// =========================
+
+// 注意：这些是标称值。等你用万用表量到实际阻值后，应把这里改成实测值，精度会明显更好。
+constexpr float R_1M_OHM = 1000000.0f;
+constexpr float R_100K_OHM = 100000.0f;
+constexpr float R_10K_OHM = 10000.0f;
+constexpr float R_1K_OHM = 1000.0f;
+
+// =========================
+// 四、ADC 与测量阈值
+// =========================
+
+// ESP32 GPIO 高电平第一版按 3.3V 处理；后续可以加入“实测 VCC 校准”。
+constexpr float GPIO_HIGH_MV = 3300.0f;
+
+// Arduino-ESP32 12 位 ADC raw 范围是 0~4095；raw 只做调试观察，不作为最终精密电压。
+constexpr float ADC_RAW_FULL_SCALE = 4095.0f;
+
+// 普通电阻测量做多次平均，降低面包板接触不稳、电源纹波和 ADC 抖动。
+constexpr uint16_t ADC_AVERAGE_SAMPLE_COUNT = 128;
+
+// 电阻测量采样间隔。间隔太小会更抖，太大则串口反馈慢。
+constexpr uint16_t ADC_AVERAGE_SAMPLE_DELAY_MS = 2;
+
+// 切换参考支路后等待 TEST_X 节点稳定。电阻很快，但面包板和 ADC 输入仍留一点余量。
+constexpr uint16_t REFERENCE_SETTLE_MS = 80;
+
+// 150mV 以下的 ADC 读数不要当成精密结果，通常意味着短路、阻值太低或档位太大。
+constexpr float ADC_LOW_CONFIDENCE_MV = 150.0f;
+
+// 开路时 TEST_X 会被参考电阻拉到接近高电平。ESP32 ADC 11dB 档高端可能不到理论 3300mV，
+// 所以这里不要写 0.98 这种过严阈值，避免开路被误判为“大电阻有效值”。
+constexpr float OPEN_DETECT_MV = 2850.0f;
+
+// 自动电阻分档：低于约 2kΩ 用 1k 档，高于约 2kΩ 再切到 10k 档。
+constexpr float AUTO_RANGE_SPLIT_OHM = 2000.0f;
+
+// =========================
+// 五、电容 RC 测量参数
+// =========================
+
+// RC 充电到最终电压的 63.2% 时，t ≈ R * C，这是最容易解释也最稳定的时间点。
+constexpr float RC_TARGET_RATIO = 0.632f;
+
+// GPIO16 自动放电时长。大电容越大，放电需要越久；第一版取 1500ms，便于安全起步。
+constexpr uint16_t CAP_AUTO_DISCHARGE_MS = 1500;
+
+// 放电后如果 TEST_X 仍高于这个值，说明电容可能没放干净、接线异常或 MOS 没接对。
+constexpr float CAP_DISCHARGED_LIMIT_MV = 150.0f;
+
+// 100kΩ 充 100uF 的时间常数约 10s；35s 超时能覆盖较大的演示电容。
+constexpr uint32_t CAP_RC_TIMEOUT_US = 35000000UL;
+
+// =========================
+// 六、主循环节奏
+// =========================
+
+// 自动打印电阻测量的间隔。bring-up 阶段 1 秒一次，便于插拔元件观察变化。
+constexpr uint32_t AUTO_RESISTANCE_PERIOD_MS = 1000;
+

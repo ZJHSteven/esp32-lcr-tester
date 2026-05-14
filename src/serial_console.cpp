@@ -1,0 +1,94 @@
+#include "serial_console.h"
+#include "hardware_control.h"
+#include "measure_capacitor.h"
+#include "measure_resistor.h"
+
+/*
+  文件作用：
+  - 这里是电脑串口监视器与固件之间的“人工调试入口”。
+  - 当前 bring-up 阶段，串口命令比按键/OLED 更适合快速验证每个支路。
+  - 等硬件确认稳定后，再把这些命令背后的函数接到 OLED 和按键状态机。
+*/
+
+static bool autoResistancePrintEnabled = false;
+
+/*
+  打印帮助信息。
+  输入：无。
+  输出：串口文本。
+*/
+void printConsoleHelp() {
+  Serial.println();
+  Serial.println(F("=== ESP32 LCR tester: schematic bring-up firmware ==="));
+  printHardwarePinMap();
+  Serial.println(F("Commands:"));
+  Serial.println(F("  h : show this help"));
+  Serial.println(F("  o : open-circuit self-test, keep TEST_X empty"));
+  Serial.println(F("  1 : measure resistor with 1k reference"));
+  Serial.println(F("  0 : measure resistor with 10k reference"));
+  Serial.println(F("  a : one-shot auto resistor range"));
+  Serial.println(F("  m : enable periodic auto resistor print"));
+  Serial.println(F("  p : pause periodic print and set hardware idle"));
+  Serial.println(F("  c : capacitor RC test, auto discharge by GPIO16 then charge by 100k"));
+  Serial.println(F("  s : set all hardware idle immediately"));
+  Serial.println();
+  Serial.println(F("Current first test: leave TEST_X open, send command 'o'."));
+  Serial.println();
+}
+
+/*
+  查询是否开启周期性自动电阻输出。
+  输入：无。
+  输出：true 表示 main loop 可以每秒自动测一次电阻。
+*/
+bool isAutoResistancePrintEnabled() {
+  return autoResistancePrintEnabled;
+}
+
+/*
+  处理串口命令。
+  输入：无，函数内部从 Serial 读取字符。
+  输出：串口文本和测量动作。
+*/
+void handleSerialConsole() {
+  while (Serial.available() > 0) {
+    const char command = Serial.read();
+
+    if (command == 'h' || command == 'H') {
+      printConsoleHelp();
+    } else if (command == 'o' || command == 'O') {
+      autoResistancePrintEnabled = false;
+      runOpenCircuitSelfTest();
+    } else if (command == '1') {
+      autoResistancePrintEnabled = false;
+      printResistanceResult(measureResistanceOnRange(RANGE_1K));
+    } else if (command == '0') {
+      autoResistancePrintEnabled = false;
+      printResistanceResult(measureResistanceOnRange(RANGE_10K));
+    } else if (command == 'a' || command == 'A') {
+      autoResistancePrintEnabled = false;
+      measureResistanceAuto();
+    } else if (command == 'm' || command == 'M') {
+      autoResistancePrintEnabled = true;
+      Serial.println(F("auto_resistance_print=enabled"));
+    } else if (command == 'p' || command == 'P') {
+      autoResistancePrintEnabled = false;
+      setAllHardwareIdle();
+      Serial.println(F("auto_resistance_print=paused | hardware=idle"));
+    } else if (command == 'c' || command == 'C') {
+      autoResistancePrintEnabled = false;
+      measureCapacitanceWithRc100k();
+    } else if (command == 's' || command == 'S') {
+      autoResistancePrintEnabled = false;
+      setAllHardwareIdle();
+      Serial.println(F("hardware=idle"));
+    } else if (command == '\r' || command == '\n' || command == ' ') {
+      // 串口监视器常常自动追加换行或空格；这些字符不代表真实命令，直接忽略。
+    } else {
+      Serial.print(F("unknown_command="));
+      Serial.println(command);
+      Serial.println(F("Use h for help."));
+    }
+  }
+}
+
