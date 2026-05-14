@@ -3,6 +3,7 @@
 #include "hardware_control.h"
 #include "measure_resistor.h"
 #include "serial_console.h"
+#include "web_server.h"
 
 /*
   文件作用：
@@ -26,6 +27,7 @@ void setup() {
   delay(1000);
 
   initializeHardwarePins();
+  initializeWebServer();
   printConsoleHelp();
 }
 
@@ -41,6 +43,7 @@ void setup() {
 */
 void loop() {
   handleSerialConsole();
+  handleWebServer();
 
   static uint32_t lastAutoPrintMs = 0;
   const uint32_t nowMs = millis();

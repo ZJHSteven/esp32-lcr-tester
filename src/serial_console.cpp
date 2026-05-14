@@ -1,7 +1,12 @@
 #include "serial_console.h"
 #include "hardware_control.h"
+#include "identify.h"
 #include "measure_capacitor.h"
+#include "measure_esr.h"
+#include "measure_lc.h"
 #include "measure_resistor.h"
+#include "records.h"
+#include "web_server.h"
 
 /*
   文件作用：
@@ -27,12 +32,18 @@ void printConsoleHelp() {
   Serial.println(F("  1 : measure resistor with 1k reference"));
   Serial.println(F("  0 : measure resistor with 10k reference"));
   Serial.println(F("  a : one-shot auto resistor range"));
+  Serial.println(F("  x : full auto identify R/C/L according to final plan"));
+  Serial.println(F("  l : measure inductor by LC frequency, Cref relay"));
+  Serial.println(F("  k : measure small capacitor by LC frequency, Lref relay"));
+  Serial.println(F("  e : ESR trend pulse test"));
+  Serial.println(F("  q : print latest 5 records"));
+  Serial.println(F("  w : print WiFi/Web API status"));
   Serial.println(F("  m : enable periodic auto resistor print"));
   Serial.println(F("  p : pause periodic print and set hardware idle"));
   Serial.println(F("  c : capacitor RC test, auto discharge by GPIO16 then charge by 100k"));
   Serial.println(F("  s : set all hardware idle immediately"));
   Serial.println();
-  Serial.println(F("Current first test: leave TEST_X open, send command 'o'."));
+  Serial.println(F("Suggested first test: leave TEST_X open, send command 'x'."));
   Serial.println();
 }
 
@@ -68,6 +79,29 @@ void handleSerialConsole() {
     } else if (command == 'a' || command == 'A') {
       autoResistancePrintEnabled = false;
       measureResistanceAuto();
+    } else if (command == 'x' || command == 'X') {
+      autoResistancePrintEnabled = false;
+      const MeasurementResult result = identifyComponent();
+      printMeasurementResult(result);
+    } else if (command == 'l' || command == 'L') {
+      autoResistancePrintEnabled = false;
+      const MeasurementResult result = measureInductorWithCref();
+      recordsAdd(result);
+      printMeasurementResult(result);
+    } else if (command == 'k' || command == 'K') {
+      autoResistancePrintEnabled = false;
+      const MeasurementResult result = measureSmallCapacitorWithLref();
+      recordsAdd(result);
+      printMeasurementResult(result);
+    } else if (command == 'e' || command == 'E') {
+      autoResistancePrintEnabled = false;
+      const MeasurementResult result = measureEsrTrend();
+      recordsAdd(result);
+      printMeasurementResult(result);
+    } else if (command == 'q' || command == 'Q') {
+      printRecords();
+    } else if (command == 'w' || command == 'W') {
+      printWebStatus();
     } else if (command == 'm' || command == 'M') {
       autoResistancePrintEnabled = true;
       Serial.println(F("auto_resistance_print=enabled"));
@@ -77,7 +111,14 @@ void handleSerialConsole() {
       Serial.println(F("auto_resistance_print=paused | hardware=idle"));
     } else if (command == 'c' || command == 'C') {
       autoResistancePrintEnabled = false;
-      measureCapacitanceWithRc100k();
+      MeasurementResult result = measureCapacitanceWithRc100kResult();
+      if (strcmp(result.status, "ok") == 0) {
+        const MeasurementResult esr = measureEsrTrend();
+        result.esrLevel = esr.esrLevel;
+        result.esrPulseMilliVolts = esr.esrPulseMilliVolts;
+      }
+      recordsAdd(result);
+      printMeasurementResult(result);
     } else if (command == 's' || command == 'S') {
       autoResistancePrintEnabled = false;
       setAllHardwareIdle();
@@ -91,4 +132,3 @@ void handleSerialConsole() {
     }
   }
 }
-
