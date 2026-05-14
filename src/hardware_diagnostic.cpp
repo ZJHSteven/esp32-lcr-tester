@@ -33,6 +33,31 @@ static void printRelayControlLevel(const char *label, uint8_t pin) {
 }
 
 /*
+  打印两个 LC 继电器控制脚的当前状态。
+  输入：
+  - stage：当前诊断阶段名字。
+  输出：串口文本。
+  目的：
+  - 用户在万用表蜂鸣档下确认了 NO2/COM/TEST_X 看起来是通的，
+    但固件 `u` 读到 Lref ON 后 TEST_X 仍能被 1k 上拉到高电平。
+  - 这类矛盾最常见的原因是：固件拉低的 IN 脚和人手量的继电器通道不是同一路，
+    或继电器模块触发极性/通道编号和代码假设不一致。
+  - 因此这里把 GPIO18/GPIO19 的实时电平直接打印出来，方便对照继电器模块上的 IN1/IN2 指示灯。
+*/
+static void printLcRelayControlSnapshot(const char *stage) {
+  Serial.print(F("relay_control_snapshot | stage="));
+  Serial.print(stage);
+  Serial.print(F(" | cref_gpio18="));
+  Serial.print(digitalRead(PIN_RELAY_CREF));
+  Serial.print(F(" | lref_gpio19="));
+  Serial.print(digitalRead(PIN_RELAY_LREF));
+  Serial.print(F(" | active_level="));
+  Serial.print(RELAY_ACTIVE_LEVEL ? 1 : 0);
+  Serial.print(F(" | idle_high_z="));
+  Serial.println(RELAY_IDLE_AS_HIGH_Z ? 1 : 0);
+}
+
+/*
   继电器动作诊断。
   输入：无。
   输出：串口文本。
@@ -256,8 +281,10 @@ void runLrefDcClampDiagnostic() {
   Serial.println();
   Serial.println(F("=== Lref DC clamp diagnostic ==="));
   Serial.println(F("Expected if Lref really connects TEST_X to GND: with Lref ON, 100k/1k pull-up voltage should stay near 0mV."));
+  Serial.println(F("This version keeps each phase for a few seconds so you can measure TEST_X-GND and relay contacts at the same time."));
 
   setAllHardwareIdle();
+  printLcRelayControlSnapshot("all_idle_start");
   setDischargeMos(true);
   delay(200);
   setDischargeMos(false);
@@ -268,37 +295,63 @@ void runLrefDcClampDiagnostic() {
   disableAllReferenceRanges();
 
   setLrefRelay(true);
+  printLcRelayControlSnapshot("lref_on_no_pull_hold_5s");
+  Serial.println(F("lref_clamp_phase | lref=ON | pullup=none | hold_ms=5000 | measure TEST_X-GND resistance now"));
+  delay(5000);
+  const uint16_t lrefOnNoPullMv = readAdcMilliVoltsFast();
+
   delay(150);
   enableReferenceRange(RANGE_100K);
+  printLcRelayControlSnapshot("lref_on_100k_pull_hold_3s");
+  Serial.println(F("lref_clamp_phase | lref=ON | pullup=100k | hold_ms=3000 | voltage should stay near 0mV if Lref is really grounded"));
+  delay(3000);
   const uint16_t lrefOn100kMv = readAdcMilliVoltsFast();
   disableAllReferenceRanges();
 
   enableReferenceRange(RANGE_1K);
+  printLcRelayControlSnapshot("lref_on_1k_pull_hold_3s");
+  Serial.println(F("lref_clamp_phase | lref=ON | pullup=1k | hold_ms=3000 | strongest DC clamp test"));
+  delay(3000);
   const uint16_t lrefOn1kMv = readAdcMilliVoltsFast();
   disableAllReferenceRanges();
 
   setRelaysIdle();
+  printLcRelayControlSnapshot("lref_off_1k_pull");
   delay(80);
   enableReferenceRange(RANGE_1K);
   const uint16_t lrefOff1kMv = readAdcMilliVoltsFast();
   disableAllReferenceRanges();
 
+  setDischargeMos(true);
+  delay(80);
+  enableReferenceRange(RANGE_1K);
+  const uint16_t forcedDischarge1kMv = readAdcMilliVoltsFast();
+  disableAllReferenceRanges();
+  setDischargeMos(false);
+
   Serial.print(F("lref_clamp | off_100k_mv="));
   Serial.print(lrefOff100kMv);
+  Serial.print(F(" | on_no_pull_mv="));
+  Serial.print(lrefOnNoPullMv);
   Serial.print(F(" | on_100k_mv="));
   Serial.print(lrefOn100kMv);
   Serial.print(F(" | on_1k_mv="));
   Serial.print(lrefOn1kMv);
   Serial.print(F(" | off_1k_mv="));
-  Serial.println(lrefOff1kMv);
+  Serial.print(lrefOff1kMv);
+  Serial.print(F(" | forced_discharge_1k_mv="));
+  Serial.println(forcedDischarge1kMv);
 
   if (lrefOn100kMv < 300 && lrefOn1kMv < 800) {
     Serial.println(F("lref_clamp_status=ok_low_impedance_path_present"));
+  } else if (forcedDischarge1kMv < 300) {
+    Serial.println(F("lref_clamp_status=adc_can_see_ground_but_lref_does_not_clamp_check_channel_mapping_or_actual_gnd"));
   } else {
-    Serial.println(F("lref_clamp_status=not_clamping_check_relay_contact_lref_inductor_gnd_or_wrong_node"));
+    Serial.println(F("lref_clamp_status=adc_ground_reference_problem_check_discharge_mos_or_adc_test_x_node"));
   }
 
   setAllHardwareIdle();
+  printLcRelayControlSnapshot("all_idle_done");
   Serial.println(F("lref_clamp_done | hardware=idle"));
   Serial.println();
 }
