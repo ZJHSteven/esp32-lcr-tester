@@ -239,7 +239,11 @@ void printHardwarePinMap() {
   Serial.println(F("  GPIO14 -> 1k reference to TEST_X"));
   Serial.println(F("  GPIO16 -> discharge NMOS gate, HIGH discharges TEST_X"));
   Serial.println(F("  GPIO17 -> ESR pulse through 220 ohm, currently idle high-Z"));
-  Serial.println(F("  GPIO18 -> relay Cref control, active level configured in config.h"));
-  Serial.println(F("  GPIO19 -> relay Lref control, active level configured in config.h"));
+  Serial.print(F("  GPIO"));
+  Serial.print(PIN_RELAY_CREF);
+  Serial.println(F(" -> relay Cref control, active level configured in config.h"));
+  Serial.print(F("  GPIO"));
+  Serial.print(PIN_RELAY_LREF);
+  Serial.println(F(" -> relay Lref control, active level configured in config.h"));
   Serial.println(F("  GPIO32 -> LM393 LC frequency input"));
 }

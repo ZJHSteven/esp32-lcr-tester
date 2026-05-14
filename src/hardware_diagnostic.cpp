@@ -47,9 +47,13 @@ static void printRelayControlLevel(const char *label, uint8_t pin) {
 static void printLcRelayControlSnapshot(const char *stage) {
   Serial.print(F("relay_control_snapshot | stage="));
   Serial.print(stage);
-  Serial.print(F(" | cref_gpio18="));
+  Serial.print(F(" | cref_gpio="));
+  Serial.print(PIN_RELAY_CREF);
+  Serial.print('=');
   Serial.print(digitalRead(PIN_RELAY_CREF));
-  Serial.print(F(" | lref_gpio19="));
+  Serial.print(F(" | lref_gpio="));
+  Serial.print(PIN_RELAY_LREF);
+  Serial.print('=');
   Serial.print(digitalRead(PIN_RELAY_LREF));
   Serial.print(F(" | active_level="));
   Serial.print(RELAY_ACTIVE_LEVEL ? 1 : 0);

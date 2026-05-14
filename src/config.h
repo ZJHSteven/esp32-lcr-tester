@@ -34,10 +34,14 @@ constexpr uint8_t PIN_DISCHARGE_MOS = 16;
 // GPIO17 通过 220Ω 接到 TEST_X，用于后续 ESR 趋势脉冲；当前 bring-up 默认保持高阻。
 constexpr uint8_t PIN_ESR_PULSE = 17;
 
-// GPIO18 / GPIO19 控制 5V 四路继电器模块的 IN1 / IN2，用于接入 Cref / Lref。
+// GPIO18 / GPIO19 控制 5V 四路继电器模块的两个输入，用于接入 Cref / Lref。
+// 重要实测结论：
+// - 串口发送 t 时，代码先触发“Cref 逻辑通道”，但用户用蜂鸣档观察到物理 CH2 先闭合。
+// - 用户又确认 1mH 标准电感 Lref 接在物理 CH2 的 NO2/COM2 上。
+// - 因此逻辑上 Lref 必须绑定到 GPIO18，Cref 绑定到 GPIO19；否则软件测小电容/敲钟时会吸合错通道。
 // 当前开路、电阻、电容调试阶段不吸合继电器，避免把 LC 支路误并到 TEST_X。
-constexpr uint8_t PIN_RELAY_CREF = 18;
-constexpr uint8_t PIN_RELAY_LREF = 19;
+constexpr uint8_t PIN_RELAY_CREF = 19;
+constexpr uint8_t PIN_RELAY_LREF = 18;
 
 // GPIO32 接 LM393 整形后的 LC 方波输出，后续用 ESP32 PCNT 统计频率。
 constexpr uint8_t PIN_LC_FREQ_INPUT = 32;
