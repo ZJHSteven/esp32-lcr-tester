@@ -40,8 +40,10 @@ static uint16_t dischargeTestNodeBeforeCapTest() {
   - 记录达到 63.2% * 3.3V 的时间。
   - C = t / R。
 */
-void measureCapacitanceWithRc100k() {
+MeasurementResult measureCapacitanceWithRc100kResult() {
   Serial.println(F("cap_rc_start | connect capacitor between TEST_X and GND"));
+
+  MeasurementResult result = makeEmptyResult(ComponentType::Capacitor, "unknown");
 
   const uint16_t afterDischargeMv = dischargeTestNodeBeforeCapTest();
   if (afterDischargeMv > CAP_DISCHARGED_LIMIT_MV) {
@@ -49,7 +51,8 @@ void measureCapacitanceWithRc100k() {
     Serial.print(afterDischargeMv);
     Serial.println(F(" | check GPIO16 NMOS, capacitor polarity, and TEST_X wiring"));
     setAllHardwareIdle();
-    return;
+    result.status = "discharge_failed";
+    return result;
   }
 
   const float targetMv = GPIO_HIGH_MV * RC_TARGET_RATIO;
@@ -81,7 +84,10 @@ void measureCapacitanceWithRc100k() {
       Serial.print(capacitanceMicroFarad, 3);
       Serial.println(F("uF"));
       setAllHardwareIdle();
-      return;
+      result.value = capacitanceMicroFarad;
+      result.unit = "uF";
+      result.status = "ok";
+      return result;
     }
 
     delayMicroseconds(200);
@@ -92,5 +98,11 @@ void measureCapacitanceWithRc100k() {
   Serial.print(F(" | last_mv="));
   Serial.println(currentMv);
   setAllHardwareIdle();
+  result.status = "timeout_or_no_capacitance";
+  return result;
 }
 
+void measureCapacitanceWithRc100k() {
+  const MeasurementResult result = measureCapacitanceWithRc100kResult();
+  printMeasurementResult(result);
+}

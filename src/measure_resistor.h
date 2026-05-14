@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include "adc_reader.h"
 #include "hardware_control.h"
+#include "measurement_result.h"
 
 /*
   文件作用：
@@ -20,7 +21,8 @@ struct ResistanceResult {
 };
 
 ResistanceResult measureResistanceOnRange(const RefRange &range);
+ResistanceResult measureResistanceAutoResult();
+MeasurementResult measureResistanceAsMeasurement();
 void printResistanceResult(const ResistanceResult &result);
 void measureResistanceAuto();
 void runOpenCircuitSelfTest();
-

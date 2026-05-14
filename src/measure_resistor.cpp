@@ -64,6 +64,56 @@ ResistanceResult measureResistanceOnRange(const RefRange &range) {
 }
 
 /*
+  返回自动分档电阻测量结果。
+  输入：无。
+  输出：ResistanceResult。
+  核心逻辑：
+  - 与 measureResistanceAuto() 的串口输出逻辑一致。
+  - 但本函数返回结果，供自动识别和 Web API 复用。
+*/
+ResistanceResult measureResistanceAutoResult() {
+  ResistanceResult lowRange = measureResistanceOnRange(RANGE_1K);
+
+  if (lowRange.valid && lowRange.resistanceOhm < AUTO_RANGE_SPLIT_OHM) {
+    return lowRange;
+  }
+
+  ResistanceResult midRange = measureResistanceOnRange(RANGE_10K);
+  if (midRange.valid) {
+    return midRange;
+  }
+
+  // 如果 10k 档也无效，就优先返回 10k 档结果，因为它对开路/高阻判断更有代表性。
+  return midRange;
+}
+
+/*
+  把自动电阻测量包装成统一 MeasurementResult。
+  输入：无。
+  输出：MeasurementResult。
+*/
+MeasurementResult measureResistanceAsMeasurement() {
+  const ResistanceResult resistor = measureResistanceAutoResult();
+
+  if (resistor.valid) {
+    MeasurementResult result = makeEmptyResult(ComponentType::Resistor, "ok");
+    result.value = resistor.resistanceOhm;
+    result.unit = "ohm";
+    return result;
+  }
+
+  if (strcmp(resistor.status, "open_or_above_range") == 0) {
+    return makeEmptyResult(ComponentType::Open, resistor.status);
+  }
+
+  if (strcmp(resistor.status, "low_voltage_short_or_under_range") == 0) {
+    return makeEmptyResult(ComponentType::Short, resistor.status);
+  }
+
+  return makeEmptyResult(ComponentType::Unknown, resistor.status);
+}
+
+/*
   打印一次电阻测量结果。
   输入：result，电阻测量结果。
   输出：串口文本。
@@ -99,7 +149,7 @@ void printResistanceResult(const ResistanceResult &result) {
   - 如果 1k 档显示开路/高阻/超量程，再用 10k 档重测。
 */
 void measureResistanceAuto() {
-  ResistanceResult lowRange = measureResistanceOnRange(RANGE_1K);
+  const ResistanceResult lowRange = measureResistanceOnRange(RANGE_1K);
   printResistanceResult(lowRange);
 
   if (lowRange.valid && lowRange.resistanceOhm < AUTO_RANGE_SPLIT_OHM) {
@@ -107,7 +157,7 @@ void measureResistanceAuto() {
     return;
   }
 
-  ResistanceResult midRange = measureResistanceOnRange(RANGE_10K);
+  const ResistanceResult midRange = measureResistanceOnRange(RANGE_10K);
   printResistanceResult(midRange);
   Serial.println(F("auto_range_decision=use_R10K_or_open"));
 }
@@ -139,4 +189,3 @@ void runOpenCircuitSelfTest() {
   Serial.println(F("open_test_done | all reference ranges high-Z"));
   Serial.println();
 }
-

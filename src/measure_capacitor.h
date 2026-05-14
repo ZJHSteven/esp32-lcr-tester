@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include "measurement_result.h"
 
 /*
   文件作用：
@@ -9,4 +10,4 @@
 */
 
 void measureCapacitanceWithRc100k();
-
+MeasurementResult measureCapacitanceWithRc100kResult();
