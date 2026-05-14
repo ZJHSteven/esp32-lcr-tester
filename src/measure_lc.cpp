@@ -228,7 +228,7 @@ void runPhaseOpenCircuitBringup() {
     OPEN_BRINGUP_HZ,
     sizeof(OPEN_BRINGUP_HZ) / sizeof(OPEN_BRINGUP_HZ[0]));
 
-  if (result.status == String("phase_capture_not_ready")) {
+  if (strcmp(result.status, "phase_capture_not_ready") == 0) {
     Serial.println(F("phase_open_hint=check AD9833 output, PGA amplitude, 74HC14 power/bias, GPIO32/GPIO35 wiring"));
   } else {
     Serial.println(F("phase_open_done | if both channels are ok, next step is direct-through calibration then load sweep"));
