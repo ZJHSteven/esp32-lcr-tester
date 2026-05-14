@@ -131,6 +131,10 @@ constexpr uint32_t CAP_RC_TIMEOUT_US = 35000000UL;
 // 自动识别里的 RC 探测不能用完整 35s，否则开路/异常状态会卡太久。
 constexpr uint32_t CAP_RC_PROBE_TIMEOUT_US = 3000000UL;
 
+// 自动识别接受的最小 RC 电容值。100nF~110nF 实测 RC 曲线可用，结果约 0.102uF。
+// 低于这个值时，RC 时间太短，更容易被寄生电容和采样延迟污染，应交给 LC 小电容路线。
+constexpr float CAP_RC_AUTO_MIN_VALID_UF = 0.05f;
+
 // =========================
 // 六、主循环节奏
 // =========================

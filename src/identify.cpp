@@ -21,7 +21,7 @@
   - timeout / discharge_failed 都不能当电容值。
 */
 static bool isValidCapacitanceResult(const MeasurementResult &result) {
-  return result.type == ComponentType::Capacitor && strcmp(result.status, "ok") == 0 && result.value > 0.0f;
+  return result.type == ComponentType::Capacitor && strcmp(result.status, "ok") == 0 && result.value >= CAP_RC_AUTO_MIN_VALID_UF;
 }
 
 /*
