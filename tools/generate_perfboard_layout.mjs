@@ -534,6 +534,54 @@ ${netSections}
 `;
 }
 
+function renderHtml() {
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ESP32 LCR Tester 74x31 洞洞板布局</title>
+  <style>
+    body { margin: 0; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; color: #0f172a; background: #f8fafc; }
+    header { padding: 18px 24px; background: #ffffff; border-bottom: 1px solid #e2e8f0; }
+    main { padding: 18px 24px 32px; }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    p { margin: 6px 0; line-height: 1.65; }
+    .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+    .links a { color: #0f172a; background: #e2e8f0; border-radius: 6px; padding: 8px 10px; text-decoration: none; font-size: 14px; }
+    section { margin-top: 18px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
+    section h2 { margin: 0; padding: 12px 14px; font-size: 17px; background: #f1f5f9; border-bottom: 1px solid #e2e8f0; }
+    object { width: 100%; height: 720px; display: block; background: #ffffff; }
+    .note { font-size: 14px; color: #475569; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ESP32 LCR Tester 74x31 洞洞板布局</h1>
+    <p class="note">顶面坐标从左到右为 X01-X74，从上到下为 Y01-Y31；底面图已经按实际翻面视角左右镜像。</p>
+    <div class="links">
+      <a href="./perfboard-layout-top.svg">打开顶面 SVG</a>
+      <a href="./perfboard-layout-bottom.svg">打开底面 SVG</a>
+      <a href="./perfboard-wiring.md">打开施工说明</a>
+      <a href="./perfboard-pin-map.csv">打开孔位 CSV</a>
+      <a href="./easyeda-net-export.json">打开 EasyEDA 网表快照</a>
+    </div>
+  </header>
+  <main>
+    <section>
+      <h2>顶面元件布局</h2>
+      <object data="./perfboard-layout-top.svg" type="image/svg+xml"></object>
+    </section>
+    <section>
+      <h2>底面焊接/飞线参考</h2>
+      <object data="./perfboard-layout-bottom.svg" type="image/svg+xml"></object>
+    </section>
+  </main>
+</body>
+</html>
+`;
+}
+
 async function fetchEasyEdaNetExport() {
   const code = `
 function pointOnSegment(px, py, line) {
@@ -595,6 +643,7 @@ async function main() {
   });
   await writeFile(path.join(OUT_DIR, "perfboard-layout-top.svg"), topSvg, "utf8");
   await writeFile(path.join(OUT_DIR, "perfboard-layout-bottom.svg"), bottomSvg, "utf8");
+  await writeFile(path.join(OUT_DIR, "perfboard-layout.html"), renderHtml(), "utf8");
   await writeFile(path.join(OUT_DIR, "perfboard-pin-map.csv"), renderCsv(), "utf8");
   await writeFile(path.join(OUT_DIR, "perfboard-wiring.md"), renderWiringMarkdown(), "utf8");
   try {
