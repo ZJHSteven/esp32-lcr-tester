@@ -146,6 +146,12 @@
 - 验收 2：若能估算出频率，按 `C = 1 / ((2πf)^2 * Lref)` 反推电容，观察是否接近 100nF。
 - 风险：LM393 阈值固定在约 1.65V，衰减振铃可能不过阈值；220Ω 脉冲阻尼可能太大；面包板寄生和 Lref 直流低阻可能导致 GPIO32 仍固定低电平。若多档 `g` 全部 `edges=0` 且电平固定，只能说明当前拓扑/阈值不适合数字捕捉，不能证明 LC 物理上完全没有振铃。
 - 已加第二类实验：`charge_then_relay` 先断开 Lref，用 GPIO17 给 DUT 电容充电，再吸合 Lref 捕捉接入瞬间是否产生振铃；串口 `mv=before/charged/after` 用来确认脉冲是否真实改变 TEST_X 电压。
+- 继续求生实验：把 `g` 从“只扫敲钟边沿”升级成分段实验台账。
+  - 第 1 段 `pulse_only`：不吸合 Lref，只用 GPIO17+220Ω 给 TEST_X 打脉冲，打印 `before/charged/after` 与 GPIO32 高低样本。目的：确认 ESR 脉冲支路真的能把当前 100nF DUT 充到 LM393 阈值以上。
+  - 第 2 段 `connected`：Lref 一直接入后敲击，观察 Lref 的直流低阻是否把 TEST_X 压住，以及 LM393 是否仍完全无边沿。
+  - 第 3 段 `charge_then_relay`：先给 DUT 充电，再吸合 Lref，捕捉继电器接入瞬间边沿。目的：绕开“Lref 直流短到地导致充不起来”的问题。
+  - 每段都输出 `high_samples/low_samples/transitions/edge_times_us`，避免只看到 `edges=0` 却不知道是注入失败、比较器不过阈值，还是捕捉窗口错过瞬态。
+  - 若 `pulse_only` 能让 GPIO32 翻转，但 `connected/charge_then_relay` 仍无边沿，结论偏向 LC 回路阻尼/阈值问题；若 `pulse_only` 也不翻转，先查 GPIO17+220Ω 到 TEST_X 的注入链路。
 
 ## LM393 独立诊断计划
 - 目标：在不使用 LC、不使用敲钟法的情况下，验证 LM393 输入/参考/输出/GPIO32 链路是否会随 TEST_X 电压跨过阈值而翻转。
