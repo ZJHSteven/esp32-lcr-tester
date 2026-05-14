@@ -49,6 +49,8 @@
 - 自动识别回归：接着当前 100nF～110nF 电容运行 `x`，输出 `cap_status=ok | elapsed_ms=9.81 | C=0.098uF`，最终 `measurement | type=CAPACITOR | value=0.098060uF`，说明电容不再被误判为 OPEN/RESISTOR。
 - 100uF 电容新暴露问题：`x` 在电阻阶段返回 `OPEN open_or_above_range` 后提前结束，未继续走 RC；已修复为电阻阶段 OPEN 时继续尝试 RC/LC，只有都失败后才最终 OPEN。
 - ESR 趋势修复：原实现把放电后基线 `142mV` 当成脉冲峰值，容易把底噪误计入 ESR；已改为 `peakMv - startMv` 的相对跳变。
+- 100uF 电容手动 `c` 实测：`elapsed_ms=11224.39`、`C=112.244uF`、ESR 趋势 `MID`。该误差约 +12%，对普通 100uF 电解电容可能仍在元件容差内；后续需要用万用表/LCR 表量实际电容和 100kΩ 参考电阻，才能区分元件容差与系统误差。
+- 当前上传状态：本轮修复已 `pio run` 通过；上传 COM8 被占用/枚举问题挡住，需关闭串口监视器后再上传验证 `x/e`。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。
