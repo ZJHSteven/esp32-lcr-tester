@@ -16,6 +16,7 @@
 - ESR 趋势：GPIO17 通过 220Ω 脉冲，ADC 抓初始跳变，输出 LOW/MID/HIGH 趋势。
 - 最近 5 次记录：固件内存环形缓冲，Web/串口都可查看。
 - Web 调试：ESP32 提供 HTTP JSON API；电脑端前端页面填写 ESP32 IP 后直接访问。
+- WiFi 目标模式：优先让 ESP32 作为 STA 加入用户手机热点/同一子网，串口 `w` 打印 STA IP；AP 模式只作为没有本地凭据时的兜底。
 
 ## 实现清单
 - [x] 正式原理图开路自检通过。
@@ -31,17 +32,19 @@
 - [x] 增加 WiFi/Web API 模块：`/api/status`、`/api/measure/*`、`/api/records`。
 - [x] 增加电脑端前端调试页：填写 ESP32 IP，触发测量并显示结果/记录。
 - [x] 串口命令扩展：`x` 自动识别、`l` 电感、`k` 小电容、`e` ESR、`w` Web 状态。
+- [x] 增加 `d` 全参考档 DUT 诊断命令，用于排查 10kΩ 接入后仍被 `x` 判 OPEN 的硬件/支路问题。
 - [x] 构建通过。
 - [x] 上传到 COM8。
 - [x] 串口回归测试：开路自检与开路自动识别通过。
 - [ ] 串口回归测试：电阻、电容、LC 有/无信号、ESR 空载边界需要接入对应实物继续测。
-- [ ] HTTP API 回归测试：电脑需连接 ESP32 AP，或创建本地 `src/wifi_secrets.h` 让 ESP32 加入手机热点。
+- [ ] HTTP API 回归测试：创建本地 `src/wifi_secrets.h` 让 ESP32 加入手机热点/同一子网，串口 `w` 获取 STA IP 后由前端和脚本访问。
 
 ## 验收标准
 - `pio run` 通过。
 - `pio run -t upload --upload-port COM8` 通过。
 - 当前 `TEST_X` 开路时，自动识别结果为 `OPEN`，不是误判电阻/电容/电感。
 - 接入电阻时，自动识别优先输出 `RESISTOR` 和阻值。
+- 接入 10kΩ 到 `TEST_X-GND` 时，`x` 不能只凭 R1M 轻探测返回 OPEN；必须经过 R10K/R1K 强确认。
 - 接入 1μF～100μF 电容时，自动识别输出 `CAPACITOR`、RC 容值和 ESR 趋势。
 - LC 支路没有稳定方波时，电感/小电容命令必须明确输出 `no_frequency`，不能伪造数值。
 - 后续接入电感或小电容并调好 LM393 后，LC 命令能输出频率和推算 L/C。
@@ -56,6 +59,7 @@
 - `x` 自动识别在 TEST_X 开路状态下返回 `OPEN | status=open_by_1m_probe`，符合当前实物状态。
 - `w` 显示 Web 后端已启动为 AP 模式：`192.168.4.1`，SSID `ESP32-LCR-Tester`。
 - 当前电脑没有连接 ESP32 AP，因此从 Windows 直接请求 `http://192.168.4.1/api/status` 超时；这属于网络连接条件未满足，不是固件构建失败。
+- 新问题：10kΩ 接到 X 端后，`x` 输出 `R1M raw=3961 mv_cal=3044mV status=open_or_above_range` 并直接返回 OPEN；这和 10kΩ 到 GND 的理论分压不符，优先怀疑 1M 支路或 DUT-GND 回路没有真正接进 TEST_X。代码侧已计划避免 1M 轻探测直接给最终 OPEN。
 
 ## 已知硬件注意事项
 - GPIO18/GPIO19 控制的继电器模块触发极性可能是低电平触发，代码里必须集中配置，不能散落硬编码。

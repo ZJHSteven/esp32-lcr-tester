@@ -26,3 +26,4 @@ MeasurementResult measureResistanceAsMeasurement();
 void printResistanceResult(const ResistanceResult &result);
 void measureResistanceAuto();
 void runOpenCircuitSelfTest();
+void runAllRangeResistanceDiagnostic();

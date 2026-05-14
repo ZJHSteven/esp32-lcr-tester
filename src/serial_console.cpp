@@ -29,6 +29,7 @@ void printConsoleHelp() {
   Serial.println(F("Commands:"));
   Serial.println(F("  h : show this help"));
   Serial.println(F("  o : open-circuit self-test, keep TEST_X empty"));
+  Serial.println(F("  d : DUT diagnostic, connect known resistor between TEST_X and GND"));
   Serial.println(F("  1 : measure resistor with 1k reference"));
   Serial.println(F("  0 : measure resistor with 10k reference"));
   Serial.println(F("  a : one-shot auto resistor range"));
@@ -70,6 +71,9 @@ void handleSerialConsole() {
     } else if (command == 'o' || command == 'O') {
       autoResistancePrintEnabled = false;
       runOpenCircuitSelfTest();
+    } else if (command == 'd' || command == 'D') {
+      autoResistancePrintEnabled = false;
+      runAllRangeResistanceDiagnostic();
     } else if (command == '1') {
       autoResistancePrintEnabled = false;
       printResistanceResult(measureResistanceOnRange(RANGE_1K));

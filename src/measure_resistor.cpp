@@ -189,3 +189,35 @@ void runOpenCircuitSelfTest() {
   Serial.println(F("open_test_done | all reference ranges high-Z"));
   Serial.println();
 }
+
+/*
+  全参考档电阻诊断。
+  输入：无。
+  输出：串口文本。
+  使用场景：
+  - 当你已经在 TEST_X 和 GND 之间接了一个已知电阻，例如 10kΩ，
+    但自动识别仍然显示 OPEN 时，先运行本命令。
+  - 本命令会按 1MΩ、100kΩ、10kΩ、1kΩ 四个支路逐个测量。
+  - 这样可以快速判断问题到底在软件阈值，还是某个参考电阻支路没有接到 TEST_X。
+  读数判断：
+  - 10kΩ DUT + 1MΩ 参考：TEST_X 理论约 33mV，会显示低压/低量程，不应该显示 3V 高电平。
+  - 10kΩ DUT + 10kΩ 参考：TEST_X 理论约 1.65V，应能算出接近 10kΩ。
+  - 四档全部高电平：优先查 DUT 是否真的一端接 TEST_X、另一端接 GND，或 GND 是否共地。
+*/
+void runAllRangeResistanceDiagnostic() {
+  const RefRange ranges[] = {RANGE_1M, RANGE_100K, RANGE_10K, RANGE_1K};
+
+  Serial.println();
+  Serial.println(F("=== DUT resistance diagnostic: connect known resistor between TEST_X and GND ==="));
+  Serial.println(F("Example for 10k DUT: R1M should be very low, R10K should be near half-scale."));
+
+  for (uint8_t i = 0; i < sizeof(ranges) / sizeof(ranges[0]); i++) {
+    ResistanceResult result = measureResistanceOnRange(ranges[i]);
+    Serial.print(F("dut_diag | "));
+    printResistanceResult(result);
+  }
+
+  disableAllReferenceRanges();
+  Serial.println(F("dut_diag_done | all reference ranges high-Z"));
+  Serial.println();
+}
