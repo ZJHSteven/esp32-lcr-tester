@@ -11,9 +11,28 @@ const resultView = document.querySelector("#resultView");
 const recordsView = document.querySelector("#recordsView");
 const logView = document.querySelector("#logView");
 
+const IP_STORAGE_KEY = "esp32-lcr-tester-ip";
+const DEFAULT_ESP32_IP = "192.168.4.1";
+
+/*
+  页面初始化时先恢复上次填写的 ESP32 IP。
+  说明：
+  - Web 前端运行在电脑本地，ESP32 是另一个局域网设备。
+  - 每次 ESP32 加入手机热点后，IP 可能变化；用户可以看串口 `web_status` 后手动填写。
+  - localStorage 只保存 IP，不保存 WiFi 密码。
+*/
+ipInput.value = localStorage.getItem(IP_STORAGE_KEY) || ipInput.value || DEFAULT_ESP32_IP;
+
 function apiBase() {
   const ip = ipInput.value.trim().replace(/^https?:\/\//, "").replace(/\/$/, "");
+  if (!ip) {
+    throw new Error("请先填写 ESP32 IP");
+  }
   return `http://${ip}`;
+}
+
+function saveIp() {
+  localStorage.setItem(IP_STORAGE_KEY, ipInput.value.trim());
 }
 
 function appendLog(title, data) {
@@ -66,20 +85,40 @@ function renderRecords(records) {
     .join("");
 }
 
+async function fetchJson(endpoint) {
+  const response = await fetch(`${apiBase()}${endpoint}`, { method: "GET" });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  return response.json();
+}
+
+async function refreshRecords({ writeLog = false } = {}) {
+  const records = await fetchJson("/api/records");
+  renderRecords(records);
+  if (writeLog) {
+    appendLog("/api/records", records);
+  }
+  return records;
+}
+
+function isMeasurementEndpoint(endpoint) {
+  return endpoint.startsWith("/api/measure/");
+}
+
 async function callEndpoint(endpoint) {
   statusText.textContent = "请求中";
   statusText.className = "";
+  saveIp();
 
   try {
-    const response = await fetch(`${apiBase()}${endpoint}`, { method: "GET" });
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-    const data = await response.json();
+    const data = await fetchJson(endpoint);
     statusText.textContent = "完成";
     renderMeasurement(data);
     if (endpoint === "/api/records") {
       renderRecords(data);
+    } else if (isMeasurementEndpoint(endpoint)) {
+      await refreshRecords();
     }
     appendLog(endpoint, data);
   } catch (error) {
@@ -88,6 +127,14 @@ async function callEndpoint(endpoint) {
     appendLog(endpoint, { error: error.message });
   }
 }
+
+ipInput.addEventListener("change", saveIp);
+ipInput.addEventListener("blur", saveIp);
+ipInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    callEndpoint("/api/status");
+  }
+});
 
 document.querySelectorAll("[data-endpoint]").forEach((button) => {
   button.addEventListener("click", () => callEndpoint(button.dataset.endpoint));

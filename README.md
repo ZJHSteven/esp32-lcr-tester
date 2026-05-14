@@ -32,7 +32,32 @@
 | `w` | WiFi/Web 状态 | 查看 Web API 当前 IP |
 | `s` | 安全空闲 | 关闭主动支路，回到安全态 |
 
-## 三、先看最终结论行
+## 三、Web 前端怎么用
+
+当前固件已经提供 ESP32 HTTP 后端，电脑端前端放在 `web/` 目录。它的作用是把常用串口命令变成网页按钮，并显示当前结果和最近 5 次记录。
+
+1. 确认本地存在 `src/wifi_secrets.h`。
+   - 这个文件由 `src/wifi_secrets.example.h` 复制而来。
+   - 它只放本机 WiFi/手机热点 SSID 和密码，已经被 `.gitignore` 忽略，不能提交。
+2. 上传固件后看串口输出：
+
+```text
+web_status | mode=STA | ip=192.168.x.x
+```
+
+3. 在电脑上启动前端：
+
+```powershell
+cd web
+npm run dev
+```
+
+4. 浏览器打开 `http://localhost:3000`，把串口里的 ESP32 IP 填进去。
+5. 点击“自动识别”“电阻”“大电容 RC”“ESR 趋势”等按钮；每次测量后，右侧“最近 5 次记录”会自动刷新。
+
+如果串口显示 `mode=AP`，说明 ESP32 没有连上手机热点，会退回自己的热点模式；这时可先用串口 `w` 看当前 IP，再检查 `src/wifi_secrets.h` 的 SSID/密码。
+
+## 四、先看最终结论行
 
 最终结论行长这样：
 
