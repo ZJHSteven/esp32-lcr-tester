@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ESP32 LCR Tester 调试面板</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="toolbar">
+        <div>
+          <h1>ESP32 LCR Tester</h1>
+          <p>串口之外的 Web 调试入口，直接访问 ESP32 后端 API。</p>
+        </div>
+        <label class="ip-field">
+          <span>ESP32 IP</span>
+          <input id="ipInput" value="192.168.4.1" spellcheck="false" />
+        </label>
+      </section>
+
+      <section class="actions" aria-label="测量命令">
+        <button data-endpoint="/api/status">状态</button>
+        <button data-endpoint="/api/measure/identify" class="primary">自动识别</button>
+        <button data-endpoint="/api/measure/resistor">电阻</button>
+        <button data-endpoint="/api/measure/capacitor">大电容 RC</button>
+        <button data-endpoint="/api/measure/inductor">电感 LC</button>
+        <button data-endpoint="/api/measure/small-capacitor">小电容 LC</button>
+        <button data-endpoint="/api/measure/esr">ESR 趋势</button>
+        <button data-endpoint="/api/records">最近 5 次</button>
+      </section>
+
+      <section class="result-grid">
+        <article class="panel result-panel">
+          <div class="panel-head">
+            <h2>当前结果</h2>
+            <span id="statusText">未请求</span>
+          </div>
+          <div id="resultView" class="result-view"></div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-head">
+            <h2>最近 5 次记录</h2>
+            <button id="refreshRecords" type="button">刷新</button>
+          </div>
+          <div id="recordsView" class="records"></div>
+        </article>
+      </section>
+
+      <section class="panel log-panel">
+        <div class="panel-head">
+          <h2>原始 JSON</h2>
+          <button id="clearLog" type="button">清空</button>
+        </div>
+        <pre id="logView"></pre>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
