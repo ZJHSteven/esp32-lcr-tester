@@ -133,7 +133,9 @@ TEST_X ── AD9833扫频LC支路   电感/小电容
 ADC 固定接 TEST_X。
 参考电阻支路靠 GPIO 输出高电平或高阻态切换。
 LC 标准元件接入靠继电器自动切换，不靠手动跳线。
-扫频测量时，AD9833 通过 Rdrive 注入 TEST_X，REF 与 SENSE 两路经 74HC14 整形成 3.3V 方波后进入 ESP32 MCPWM Capture。
+扫频测量时，AD9833 通过“可断开的”Rdrive 注入 TEST_X，REF 与 SENSE 两路经 74HC14 整形成 3.3V 方波后进入 ESP32 MCPWM Capture。
+
+重要修正：AD9833 的 PGA_OUT 不能通过 10kΩ 永久直连 TEST_X。实测显示，即使 AD9833 进入 RESET，PGA_OUT/Rdrive 仍会在直流上加载 TEST_X，导致开路自检从原来的高电平变成约 2.0V～2.7V，破坏电阻、RC 电容和 ESR 的基准。因此 Rdrive 必须由继电器、模拟开关或可拔跳线只在 LC 扫频模式接入；非 LC 测量时必须真正断开，而不是只靠软件关闭 AD9833。
 
 ---
 
@@ -229,7 +231,7 @@ GPIO_HIGH ── Rcharge ── TEST_X ── Cx ── GND
 接法：
 
 ```text
-AD9833 PGA_OUT ── Rdrive 10kΩ ── TEST_X
+AD9833 PGA_OUT ── LC激励开关 ── Rdrive 10kΩ ── TEST_X
 TEST_X ── 未知电感 Lx ── GND
 TEST_X ── 继电器 RY_CREF ── Cref 100nF ── GND
 
@@ -237,7 +239,7 @@ PGA_OUT ── AC耦合/偏置 ── 74HC14 A ── REF_CAPTURE
 TEST_X  ── AC耦合/偏置 ── 74HC14 B ── SENSE_CAPTURE
 ```
 
-这一路不再要求 Lx + Cref 自己起振。AD9833 主动输出一系列正弦频率，通过 Rdrive 注入并联 LC 槽路。扫频时，TEST_X 相对 PGA_OUT 的相位会在谐振附近发生穿越、突变或局部最小；软件找到该频点后再代入 LC 谐振公式。
+这一路不再要求 Lx + Cref 自己起振。AD9833 主动输出一系列正弦频率，通过 LC 激励开关和 Rdrive 注入并联 LC 槽路。扫频时，TEST_X 相对 PGA_OUT 的相位会在谐振附近发生穿越、突变或局部最小；软件找到该频点后再代入 LC 谐振公式。
 
 公式：
 
@@ -253,7 +255,7 @@ Lx = 1 / ((2πf0)^2 × Cref)
 
 ```text
 Cref = 100nF，优先 1% 薄膜电容或稳定性较好的电容。
-Rdrive 先取 10kΩ，后续可试 4.7kΩ、22kΩ，目标是在不过度加载 AD9833 的前提下让 TEST_X 相位变化足够明显。
+Rdrive 先取 10kΩ，后续可试 4.7kΩ、22kΩ，目标是在不过度加载 AD9833 的前提下让 TEST_X 相位变化足够明显。Rdrive 前必须加 LC 激励开关，否则会污染直流测量。
 ```
 
 如果 L = 10μH～10mH，Cref = 100nF，理论谐振频率大约从 159kHz 到 5kHz。AD9833 官方资料说明它是低功耗可编程波形发生器，可输出正弦/三角/方波，频率寄存器为 28 位，最高输出频率能力覆盖本项目需要的几百 kHz 扫频范围。([Analog Devices][7])
@@ -265,7 +267,7 @@ Rdrive 先取 10kΩ，后续可试 4.7kΩ、22kΩ，目标是在不过度加载 
 接法：
 
 ```text
-AD9833 PGA_OUT ── Rdrive 10kΩ ── TEST_X
+AD9833 PGA_OUT ── LC激励开关 ── Rdrive 10kΩ ── TEST_X
 TEST_X ── 未知小电容 Cx ── GND
 TEST_X ── 继电器 RY_LREF ── Lref 1mH ── GND
 
@@ -408,7 +410,7 @@ LC 标准件接入：
 5V 小信号继电器或 5V 继电器模块，只负责切入 Cref/Lref
 
 扫频激励：
-AD9833 模块输出正弦波，优先使用 PGA_OUT，经 Rdrive 注入 TEST_X
+AD9833 模块输出正弦波，优先使用 PGA_OUT，经 LC 激励开关和 Rdrive 注入 TEST_X；非 LC 测量时激励开关必须断开
 
 相位整形：
 REF 与 SENSE 都走同一片 74HC14 的两个门，输出 3.3V 方波送 ESP32
@@ -595,14 +597,14 @@ ADC 同时监测 TEST_X 初始跳变
 
 ```text
 测电感模式：
-AD9833 PGA_OUT ─── Rdrive 10kΩ ─── TEST_X
+AD9833 PGA_OUT ─── LC激励开关 ─── Rdrive 10kΩ ─── TEST_X
 TEST_X ─── DUT电感 Lx ─── GND
 TEST_X ─── 继电器RY_CREF ─── Cref 100nF ─── GND
 ```
 
 ```text
 测小电容模式：
-AD9833 PGA_OUT ─── Rdrive 10kΩ ─── TEST_X
+AD9833 PGA_OUT ─── LC激励开关 ─── Rdrive 10kΩ ─── TEST_X
 TEST_X ─── DUT小电容 Cx ─── GND
 TEST_X ─── 继电器RY_LREF ─── Lref 1mH ─── GND
 ```
@@ -630,7 +632,7 @@ GPIO4  ─── CS / PGA_CS
 
 AD9833 VCC ─── 3.3V
 AD9833 GND ─── GND
-AD9833 PGA_OUT 优先作为扫频激励和 REF 来源
+AD9833 PGA_OUT 优先作为扫频激励和 REF 来源；扫频激励到 TEST_X 的 Rdrive 必须可断开
 ```
 
 74HC14 的输入不能低于 GND，也不能高于 VCC，所以 REF 与 SENSE 都必须先做 AC 耦合和 1.65V 中点偏置。74HC14 用 3.3V 供电，输出再送 ESP32，避免 5V 逻辑伤到 GPIO。
