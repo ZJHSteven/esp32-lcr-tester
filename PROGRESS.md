@@ -69,6 +69,7 @@
 - 本轮 100nF 实物复测：上传当前固件后发送 `g`，`pulse_only` 能把 TEST_X 从 `142mV` 打到 `3113mV`，说明 GPIO17 注入和 LM393 单次阈值翻转链路可用；`connected` 只有约 1 个边沿，说明 Lref 已接入时没有稳定自由振铃；`charge_then_relay` 有 `7~11` 个边沿，但估算为 `75kHz~111kHz`、反推 `4.503nF~2.052nF`，明显不是当前 100nF DUT 的 LC 周期。已把 `g` 的判定收紧：未验证边沿只显示 `C_untrusted`，不再作为有效 `measurement.value`。
 - 最新再次复测：`charge_then_relay` 最终打印为 `edges=13 | frequency=133333.33Hz | C_untrusted=1.425nF | verdict=unvalidated_edges_not_lc_value`，`measurement | type=SMALL_CAPACITOR | value=0.000000 | status=ringdown_edges_unvalidated`。这确认当前敲钟法只抓到了继电器接入瞬间的毛刺/弹跳，没有拿到可用于 100nF 反推的自由振铃。
 - Web 前端推进：已从 Windows 当前 WLAN 读取到手机热点 SSID，并生成本机忽略的 `src/wifi_secrets.h` 用于 STA 联网烧录测试；该文件不提交。新增 `web/server.mjs` 与 `web/package.json`，可在电脑上 `cd web && npm run dev` 启动本地前端；`web/app.js` 已改为保存 ESP32 IP，并在每次测量按钮完成后自动刷新最近 5 次记录。验证：`node --check web/app.js`、`node --check web/server.mjs`、`pio run` 均通过，`http://127.0.0.1:3000/` 已能返回前端页面。
+- WiFi STA 实测闭环：电脑当前连接 `张家赫的iPhone` 2.4GHz WPA2 热点后，ESP32 成功以 STA 模式加入同一网络，串口 `w` 输出 `web_status | mode=STA | ip=172.20.10.11`。电脑端 HTTP 实测 `/api/status` 返回 `stationConnected=true`，`/api/measure/identify` 返回 `CAPACITOR 0.09029uF status=ok`，随后 `/api/records` 能读回该记录，说明“网页按钮等价串口命令 + 最近 5 次记录”后端闭环已通。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。
