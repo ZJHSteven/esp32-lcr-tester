@@ -92,9 +92,8 @@ constexpr float GPIO_HIGH_MV = 3300.0f;
 
 // RC 电容测量用的是 analogReadMilliVolts() 的“校准毫伏值”来判断到达阈值。
 // 当前实物开路/高电平时，ESP32 ADC 校准读数稳定在约 3113mV，而不是理论 3300mV。
-// 如果仍用 3300mV * 63.2% = 2085.6mV 作目标，就会等到实际约 67% 的充电点，
-// 让 100uF 电容读数偏大到约 113uF。这里先使用实测 ADC 高端值，后续可做成开路自动校准。
-constexpr float RC_ADC_FULL_SCALE_MV = 3113.0f;
+// 这个值只作为上电默认值；正式测量前可以在 TEST_X 空接时发送串口命令 v 重新校准。
+constexpr float DEFAULT_RC_ADC_FULL_SCALE_MV = 3113.0f;
 
 // Arduino-ESP32 12 位 ADC raw 范围是 0~4095；raw 只做调试观察，不作为最终精密电压。
 constexpr float ADC_RAW_FULL_SCALE = 4095.0f;

@@ -40,6 +40,7 @@ void printConsoleHelp() {
   Serial.println(F("  t : relay actuation diagnostic, Cref/Lref active windows"));
   Serial.println(F("  y : LC input GPIO32 level diagnostic"));
   Serial.println(F("  z : RC charge waveform diagnostic, GPIO26 + 100k"));
+  Serial.println(F("  v : calibrate RC open voltage, keep TEST_X empty"));
   Serial.println(F("  e : ESR trend pulse test"));
   Serial.println(F("  q : print latest 5 records"));
   Serial.println(F("  w : print WiFi/Web API status"));
@@ -110,6 +111,9 @@ void handleSerialConsole() {
     } else if (command == 'z' || command == 'Z') {
       autoResistancePrintEnabled = false;
       runRcChargeWaveformDiagnostic();
+    } else if (command == 'v' || command == 'V') {
+      autoResistancePrintEnabled = false;
+      calibrateRcOpenVoltage();
     } else if (command == 'e' || command == 'E') {
       autoResistancePrintEnabled = false;
       const MeasurementResult result = measureEsrTrend();
