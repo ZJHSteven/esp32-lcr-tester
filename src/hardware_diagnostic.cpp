@@ -163,3 +163,78 @@ void runRcChargeWaveformDiagnostic() {
   Serial.println(F("rc_wave_done | hardware=idle"));
   Serial.println();
 }
+
+/*
+  LM393 阈值翻转诊断。
+  输入：无。
+  输出：串口文本。
+  核心逻辑：
+  - 不使用 LC、不使用继电器、不使用敲钟法。
+  - 先把 TEST_X 放电到低电平，再用 GPIO26 + 100kΩ 给 TEST_X 充电。
+  - 在充电过程中同时读取：
+    1) GPIO34 ADC 看到的 TEST_X 电压；
+    2) GPIO32 看到的 LM393 输出电平。
+  - 如果 TEST_X 明明从低于 1.65V 充到高于 1.65V，而 GPIO32 完全不翻转，
+    就说明问题在 LM393 输入极性、VREF、输出上拉、GPIO32 连接或 LM393 芯片本身。
+  - 如果 GPIO32 能翻转，说明 LM393 链路基本活着，LC/敲钟问题就回到“振铃不过阈值/没有振铃”。
+*/
+void runLm393ThresholdDiagnostic() {
+  const uint16_t sampleTimesMs[] = {0, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
+
+  Serial.println();
+  Serial.println(F("=== LM393 threshold diagnostic: RC ramp TEST_X and watch GPIO32 ==="));
+  Serial.println(F("Keep DUT as capacitor or leave TEST_X open; expected: GPIO32 should change when TEST_X crosses LM393_VREF."));
+
+  setAllHardwareIdle();
+  setDischargeMos(true);
+  delay(300);
+  setDischargeMos(false);
+  delay(20);
+  setLcFrequencyInputIdle();
+
+  const uint16_t startMv = readAdcMilliVoltsFast();
+  const int startLevel = digitalRead(PIN_LC_FREQ_INPUT);
+  Serial.print(F("lm393_diag_start | mv="));
+  Serial.print(startMv);
+  Serial.print(F(" | gpio32="));
+  Serial.println(startLevel);
+
+  const uint32_t startUs = micros();
+  enableReferenceRangeNoSettle(RANGE_100K);
+
+  int previousLevel = startLevel;
+  uint8_t transitionCount = 0;
+
+  for (uint8_t i = 0; i < sizeof(sampleTimesMs) / sizeof(sampleTimesMs[0]); i++) {
+    const uint32_t targetUs = static_cast<uint32_t>(sampleTimesMs[i]) * 1000UL;
+    while (micros() - startUs < targetUs) {
+      const int liveLevel = digitalRead(PIN_LC_FREQ_INPUT);
+      if (liveLevel != previousLevel) {
+        transitionCount++;
+        previousLevel = liveLevel;
+      }
+      delayMicroseconds(100);
+    }
+
+    const uint16_t mv = readAdcMilliVoltsFast();
+    const int level = digitalRead(PIN_LC_FREQ_INPUT);
+    if (level != previousLevel) {
+      transitionCount++;
+      previousLevel = level;
+    }
+
+    Serial.print(F("lm393_diag | t_ms="));
+    Serial.print(sampleTimesMs[i]);
+    Serial.print(F(" | mv="));
+    Serial.print(mv);
+    Serial.print(F(" | gpio32="));
+    Serial.println(level);
+  }
+
+  setAllHardwareIdle();
+  Serial.print(F("lm393_diag_done | transitions="));
+  Serial.print(transitionCount);
+  Serial.print(F(" | final_gpio32="));
+  Serial.println(previousLevel);
+  Serial.println();
+}

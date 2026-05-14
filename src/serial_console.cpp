@@ -41,6 +41,7 @@ void printConsoleHelp() {
   Serial.println(F("  g : ringdown experiment, ESR pulse knocks Lref + DUT capacitor"));
   Serial.println(F("  t : relay actuation diagnostic, Cref/Lref active windows"));
   Serial.println(F("  y : LC input GPIO32 level diagnostic"));
+  Serial.println(F("  j : LM393 threshold diagnostic, RC ramp TEST_X and watch GPIO32"));
   Serial.println(F("  z : RC charge waveform diagnostic, GPIO26 + 100k"));
   Serial.println(F("  v : calibrate RC open voltage, keep TEST_X empty"));
   Serial.println(F("  e : ESR trend pulse test"));
@@ -115,6 +116,9 @@ void handleSerialConsole() {
     } else if (command == 'y' || command == 'Y') {
       autoResistancePrintEnabled = false;
       runLcInputLevelDiagnostic();
+    } else if (command == 'j' || command == 'J') {
+      autoResistancePrintEnabled = false;
+      runLm393ThresholdDiagnostic();
     } else if (command == 'z' || command == 'Z') {
       autoResistancePrintEnabled = false;
       runRcChargeWaveformDiagnostic();

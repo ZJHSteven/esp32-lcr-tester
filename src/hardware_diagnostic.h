@@ -13,3 +13,4 @@
 void runRelayActuationDiagnostic();
 void runLcInputLevelDiagnostic();
 void runRcChargeWaveformDiagnostic();
+void runLm393ThresholdDiagnostic();

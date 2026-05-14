@@ -1,5 +1,6 @@
 #include "measure_ringdown.h"
 #include <math.h>
+#include "adc_reader.h"
 #include "config.h"
 #include "hardware_control.h"
 
@@ -14,10 +15,12 @@
 */
 
 constexpr uint32_t RINGDOWN_CAPTURE_US = 16000;
+constexpr uint32_t RINGDOWN_RELAY_CAPTURE_US = 60000;
 constexpr uint8_t RINGDOWN_MAX_EDGES = 24;
 constexpr uint16_t RINGDOWN_SAMPLE_DELAY_US = 1;
 
 struct RingdownTrial {
+  const char *mode;
   uint16_t pulseUs;
   uint16_t settleAfterPulseUs;
 };
@@ -28,17 +31,20 @@ struct RingdownCapture {
   int endLevel;
   float frequencyHz;
   float capacitanceNf;
+  uint16_t beforeMv;
+  uint16_t chargedMv;
+  uint16_t afterMv;
 };
 
 constexpr RingdownTrial RINGDOWN_TRIALS[] = {
-  {50, 0},
-  {100, 0},
-  {250, 0},
-  {500, 0},
-  {1000, 0},
-  {250, 20},
-  {500, 20},
-  {1000, 20},
+  {"connected", 50, 0},
+  {"connected", 100, 0},
+  {"connected", 250, 0},
+  {"connected", 500, 0},
+  {"connected", 1000, 0},
+  {"charge_then_relay", 500, 0},
+  {"charge_then_relay", 1000, 0},
+  {"charge_then_relay", 3000, 0},
 };
 
 /*
@@ -52,14 +58,14 @@ constexpr RingdownTrial RINGDOWN_TRIALS[] = {
   - 100nF + 1mH 理论频率约 15.9kHz，周期约 62.8us；
     2us 采样间隔足以粗略抓到边沿，但不是高精度示波器。
 */
-static RingdownCapture captureLcInputEdges(uint32_t *edgeTimes, uint8_t maxEdges) {
+static RingdownCapture captureLcInputEdges(uint32_t *edgeTimes, uint8_t maxEdges, uint32_t captureWindowUs) {
   RingdownCapture capture = {};
   uint8_t edgeCount = 0;
   int previousLevel = digitalRead(PIN_LC_FREQ_INPUT);
   capture.startLevel = previousLevel;
   const uint32_t startUs = micros();
 
-  while (micros() - startUs < RINGDOWN_CAPTURE_US && edgeCount < maxEdges) {
+  while (micros() - startUs < captureWindowUs && edgeCount < maxEdges) {
     const int level = digitalRead(PIN_LC_FREQ_INPUT);
     if (level != previousLevel) {
       edgeTimes[edgeCount] = micros() - startUs;
@@ -73,6 +79,9 @@ static RingdownCapture captureLcInputEdges(uint32_t *edgeTimes, uint8_t maxEdges
   capture.endLevel = previousLevel;
   capture.frequencyHz = 0.0f;
   capture.capacitanceNf = 0.0f;
+  capture.beforeMv = 0;
+  capture.chargedMv = 0;
+  capture.afterMv = 0;
   return capture;
 }
 
@@ -125,7 +134,9 @@ static float capacitanceNfFromFrequency(float frequencyHz) {
   输出：单行串口文本。
 */
 static void printRingdownTrialSummary(const RingdownTrial &trial, const RingdownCapture &capture) {
-  Serial.print(F("ringdown_trial | pulse_us="));
+  Serial.print(F("ringdown_trial | mode="));
+  Serial.print(trial.mode);
+  Serial.print(F(" | pulse_us="));
   Serial.print(trial.pulseUs);
   Serial.print(F(" | settle_us="));
   Serial.print(trial.settleAfterPulseUs);
@@ -135,6 +146,12 @@ static void printRingdownTrialSummary(const RingdownTrial &trial, const Ringdown
   Serial.print(capture.endLevel);
   Serial.print(F(" | edges="));
   Serial.print(capture.edgeCount);
+  Serial.print(F(" | mv="));
+  Serial.print(capture.beforeMv);
+  Serial.print('/');
+  Serial.print(capture.chargedMv);
+  Serial.print('/');
+  Serial.print(capture.afterMv);
   Serial.print(F(" | frequency="));
   Serial.print(capture.frequencyHz, 2);
   Serial.print(F("Hz | C="));
@@ -155,16 +172,49 @@ static void printRingdownTrialSummary(const RingdownTrial &trial, const Ringdown
 */
 static RingdownCapture runOneRingdownTrial(const RingdownTrial &trial) {
   uint32_t edgeTimes[RINGDOWN_MAX_EDGES] = {};
+  RingdownCapture capture = {};
+
+  setDischargeMos(true);
+  delay(40);
+  setDischargeMos(false);
+  delay(5);
+
+  capture.beforeMv = readAdcMilliVoltsFast();
+
+  if (strcmp(trial.mode, "charge_then_relay") == 0) {
+    setRelaysIdle();
+    delay(20);
+    const uint16_t beforeMv = capture.beforeMv;
+
+    setEsrPulseLevel(true);
+    delayMicroseconds(trial.pulseUs);
+    const uint16_t chargedMv = readAdcMilliVoltsFast();
+    setEsrPulseHighZ();
+
+    setLrefRelay(true);
+    capture = captureLcInputEdges(edgeTimes, RINGDOWN_MAX_EDGES, RINGDOWN_RELAY_CAPTURE_US);
+    capture.beforeMv = beforeMv;
+    capture.chargedMv = chargedMv;
+    capture.afterMv = readAdcMilliVoltsFast();
+    capture.frequencyHz = estimateFrequencyFromEdges(edgeTimes, capture.edgeCount);
+    capture.capacitanceNf = capacitanceNfFromFrequency(capture.frequencyHz);
+    return capture;
+  }
 
   setEsrPulseLevel(true);
   delayMicroseconds(trial.pulseUs);
+  capture.chargedMv = readAdcMilliVoltsFast();
   setEsrPulseHighZ();
 
   if (trial.settleAfterPulseUs > 0) {
     delayMicroseconds(trial.settleAfterPulseUs);
   }
 
-  RingdownCapture capture = captureLcInputEdges(edgeTimes, RINGDOWN_MAX_EDGES);
+  RingdownCapture edgeCapture = captureLcInputEdges(edgeTimes, RINGDOWN_MAX_EDGES, RINGDOWN_CAPTURE_US);
+  edgeCapture.beforeMv = capture.beforeMv;
+  edgeCapture.chargedMv = capture.chargedMv;
+  edgeCapture.afterMv = readAdcMilliVoltsFast();
+  capture = edgeCapture;
   capture.frequencyHz = estimateFrequencyFromEdges(edgeTimes, capture.edgeCount);
   capture.capacitanceNf = capacitanceNfFromFrequency(capture.frequencyHz);
   return capture;
@@ -186,8 +236,6 @@ MeasurementResult measureSmallCapacitorByRingdownExperiment() {
 
   setAllHardwareIdle();
   delay(50);
-  setLrefRelay(true);
-  delay(120);
   setLcFrequencyInputIdle();
 
   RingdownCapture bestCapture = {};
@@ -195,6 +243,10 @@ MeasurementResult measureSmallCapacitorByRingdownExperiment() {
 
   for (uint8_t i = 0; i < sizeof(RINGDOWN_TRIALS) / sizeof(RINGDOWN_TRIALS[0]); i++) {
     const RingdownTrial trial = RINGDOWN_TRIALS[i];
+    if (strcmp(trial.mode, "connected") == 0) {
+      setLrefRelay(true);
+      delay(120);
+    }
     const RingdownCapture capture = runOneRingdownTrial(trial);
     printRingdownTrialSummary(trial, capture);
 
@@ -211,6 +263,8 @@ MeasurementResult measureSmallCapacitorByRingdownExperiment() {
 
   Serial.print(F("ringdown_best | pulse_us="));
   Serial.print(bestTrial.pulseUs);
+  Serial.print(F(" | mode="));
+  Serial.print(bestTrial.mode);
   Serial.print(F(" | settle_us="));
   Serial.print(bestTrial.settleAfterPulseUs);
   Serial.print(F(" | edges="));
