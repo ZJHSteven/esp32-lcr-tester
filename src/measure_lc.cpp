@@ -75,6 +75,14 @@ constexpr float OPEN_BRINGUP_HZ[] = {
   100000.0f,
 };
 
+constexpr uint8_t PGA_BRINGUP_VALUES[] = {
+  0,
+  32,
+  68,
+  128,
+  255,
+};
+
 /*
   用普通 digitalRead 轮询 REF/SENSE 两路数字输入。
   输入：无。
@@ -145,6 +153,47 @@ static void printPhaseGpioLevelSummary(const char *label, float frequencyHz, con
   Serial.print(summary.senseLow);
   Serial.print(F(" | sense_transitions="));
   Serial.println(summary.senseTransitions);
+}
+
+/*
+  扫一遍模块上的 PGA/数字电位器档位。
+  输入：无。
+  输出：串口日志。
+  目的：
+  - 用户之前的 signal-gen 项目里默认电位器值是 68，但当前第一版初始化写了 255。
+  - 不同 AD9833 模块的 PGA 方向可能相反：有的数值越大输出越大，有的电路会因为接法导致相反。
+  - 所以 bring-up 阶段先别猜，直接扫 0/32/68/128/255，看 74HC14 输出有没有任何跳变。
+*/
+static void runPgaBringupSweep() {
+  Serial.println(F("phase_pga_sweep_start | set AD9833 10kHz and try PGA raw values 0/32/68/128/255"));
+
+  ad9833SetSineFrequency(PHASE_BRINGUP_TEST_HZ);
+  delay(PHASE_SETTLE_MS);
+
+  for (uint8_t i = 0; i < sizeof(PGA_BRINGUP_VALUES) / sizeof(PGA_BRINGUP_VALUES[0]); i++) {
+    const uint8_t value = PGA_BRINGUP_VALUES[i];
+    ad9833SetPgaRaw(value);
+    delay(20);
+    const PhaseGpioLevelSummary levels = samplePhaseGpioLevels();
+
+    Serial.print(F("phase_pga_diag | pga_raw="));
+    Serial.print(value);
+    Serial.print(F(" | ref_high="));
+    Serial.print(levels.refHigh);
+    Serial.print(F(" | ref_low="));
+    Serial.print(levels.refLow);
+    Serial.print(F(" | ref_transitions="));
+    Serial.print(levels.refTransitions);
+    Serial.print(F(" | sense_high="));
+    Serial.print(levels.senseHigh);
+    Serial.print(F(" | sense_low="));
+    Serial.print(levels.senseLow);
+    Serial.print(F(" | sense_transitions="));
+    Serial.println(levels.senseTransitions);
+  }
+
+  ad9833SetPgaRaw(255);
+  Serial.println(F("phase_pga_sweep_done | pga_raw restored to 255"));
 }
 
 /*
@@ -305,6 +354,7 @@ void runPhaseOpenCircuitBringup() {
 
   setAllHardwareIdle();
   printAd9833Status();
+  runPgaBringupSweep();
 
   const PhaseSweepResult result = runPhaseSweep(
     "open",
