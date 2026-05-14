@@ -1,9 +1,10 @@
 #include "ad9833_driver.h"
+#include <SPI.h>
 #include "config.h"
 
 /*
   文件作用：
-  - 通过软件 SPI 控制 AD9833。
+  - 通过 Arduino SPI 控制 AD9833，但 SPI 引脚按当前接线重映射到 GPIO5/GPIO23。
   - AD9833 的 FSYNC 类似片选：FSYNC 拉低后写 16 位，写完拉高。
   - 本项目只使用正弦波输出，因此控制字保持 B28=1、OPBITEN=0、MODE=0。
   - 代码写得略啰嗦，是为了让每一步硬件动作都能对应到数据手册里的串行时序。
@@ -18,41 +19,23 @@ static float currentAd9833FrequencyHz = 0.0f;
 static bool ad9833Initialized = false;
 
 /*
-  产生一个软件 SPI 时钟脉冲。
-  输入：无。
-  输出：无。
-  核心逻辑：
-  - AD9833 模块速度要求不高，bring-up 阶段用微秒级延时更稳。
-  - 时钟空闲保持 HIGH，写每一位时先放好 DATA，再拉 LOW/HIGH 完成一次采样。
-*/
-static void pulseAd9833Clock() {
-  digitalWrite(PIN_AD9833_CLK, LOW);
-  delayMicroseconds(1);
-  digitalWrite(PIN_AD9833_CLK, HIGH);
-  delayMicroseconds(1);
-}
-
-/*
   向 AD9833 写一个 16 位控制字。
   输入：
   - word：要发送的 16 位数据，最高位先发。
   输出：无。
   核心逻辑：
   - FSYNC 拉低表示一帧开始。
-  - 从 bit15 到 bit0 依次输出到 SDATA。
-  - 每一位用一次 SCLK 脉冲送入 AD9833。
+  - AD9833 常用 SPI_MODE2：时钟空闲为 HIGH，数据在下降沿被采样。
+  - SPI.transfer16() 会一次性发送 16 位，避免手写时序和模块不兼容。
 */
 static void writeAd9833Word(uint16_t word) {
+  SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE2));
   digitalWrite(PIN_AD9833_FSYNC, LOW);
   delayMicroseconds(1);
-
-  for (int8_t bit = 15; bit >= 0; bit--) {
-    const bool high = (word & (1U << bit)) != 0;
-    digitalWrite(PIN_AD9833_DATA, high ? HIGH : LOW);
-    pulseAd9833Clock();
-  }
-
+  SPI.transfer16(word);
+  delayMicroseconds(1);
   digitalWrite(PIN_AD9833_FSYNC, HIGH);
+  SPI.endTransaction();
   delayMicroseconds(1);
 }
 
@@ -68,16 +51,13 @@ static void writeAd9833Word(uint16_t word) {
 void ad9833SetPgaRaw(uint8_t value) {
   const uint16_t command = 0x1100 | value;
 
+  SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
   digitalWrite(PIN_AD9833_PGA_CS, LOW);
   delayMicroseconds(1);
-
-  for (int8_t bit = 15; bit >= 0; bit--) {
-    const bool high = (command & (1U << bit)) != 0;
-    digitalWrite(PIN_AD9833_DATA, high ? HIGH : LOW);
-    pulseAd9833Clock();
-  }
-
+  SPI.transfer16(command);
+  delayMicroseconds(1);
   digitalWrite(PIN_AD9833_PGA_CS, HIGH);
+  SPI.endTransaction();
   delayMicroseconds(1);
 }
 
@@ -100,6 +80,10 @@ void initializeAd9833Driver() {
   digitalWrite(PIN_AD9833_CLK, HIGH);
   digitalWrite(PIN_AD9833_FSYNC, HIGH);
   digitalWrite(PIN_AD9833_PGA_CS, HIGH);
+
+  // Arduino-ESP32 允许把硬件 SPI 信号映射到自定义 GPIO。
+  // 当前 AD9833 只需要 MOSI/SCLK，不需要 MISO，因此 MISO 传 -1。
+  SPI.begin(PIN_AD9833_CLK, -1, PIN_AD9833_DATA, -1);
 
   ad9833SetPgaRaw(255);
   ad9833SetSineFrequency(PHASE_BRINGUP_TEST_HZ);
