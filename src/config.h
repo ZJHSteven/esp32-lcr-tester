@@ -43,8 +43,17 @@ constexpr uint8_t PIN_ESR_PULSE = 17;
 constexpr uint8_t PIN_RELAY_CREF = 19;
 constexpr uint8_t PIN_RELAY_LREF = 18;
 
-// GPIO32 接 LM393 整形后的 LC 方波输出，后续用 ESP32 PCNT 统计频率。
-constexpr uint8_t PIN_LC_FREQ_INPUT = 32;
+// 旧方案里 GPIO32 接 LM393 整形后的 LC 方波输出；新方案里 GPIO32 改为 74HC14 的 REF_CAPTURE。
+// REF_CAPTURE 用来看 AD9833 PGA_OUT 原始激励的相位。它必须是 3.3V 方波，不能直接接 5V。
+constexpr uint8_t PIN_PHASE_REF_CAPTURE = 32;
+
+// 新方案里 GPIO35 接 74HC14 的 SENSE_CAPTURE，用来看 TEST_X 经过 LC 网络后的相位。
+// GPIO35 是 ESP32 的输入专用脚，正好适合接 74HC14 推挽输出。
+constexpr uint8_t PIN_PHASE_SENSE_CAPTURE = 35;
+
+// 为了不让旧诊断代码大面积改名，这里保留旧名字作为 REF_CAPTURE 的别名。
+// 注意：后续看到 PIN_LC_FREQ_INPUT 时，应理解为“当前数字捕获输入 GPIO32”，不是旧 PCNT 方案。
+constexpr uint8_t PIN_LC_FREQ_INPUT = PIN_PHASE_REF_CAPTURE;
 
 // OLED 使用最终方案文档中的 I2C 引脚。ESP32 DevKit 常用 GPIO21=SDA、GPIO22=SCL。
 constexpr uint8_t PIN_I2C_SDA = 21;
@@ -55,6 +64,48 @@ constexpr uint8_t OLED_I2C_ADDRESS_PRIMARY = 0x3C;
 constexpr uint8_t OLED_I2C_ADDRESS_SECONDARY = 0x3D;
 constexpr uint8_t OLED_WIDTH = 128;
 constexpr uint8_t OLED_HEIGHT = 64;
+
+// =========================
+// 二点五、AD9833 扫频相位法引脚
+// =========================
+
+// AD9833 模块软件 SPI 引脚。这里沿用用户实物接线：DAT=23、CLK=5、FSY=13。
+// 使用软件 SPI 的原因是：当前 bring-up 只需要稳定写寄存器，不需要高速批量传输；
+// 同时软件 SPI 更容易和模块上的 PGA/数字电位器片选分开控制。
+constexpr uint8_t PIN_AD9833_DATA = 23;
+constexpr uint8_t PIN_AD9833_CLK = 5;
+constexpr uint8_t PIN_AD9833_FSYNC = 13;
+
+// 某些 AD9833 模块把输出幅度控制接到 MCP41010 这类数字电位器，板上会额外标一个 CS。
+// 如果实物 CS 确实接到 GPIO4，固件会在初始化时把 PGA 档位写到较大输出；
+// 如果当前模块没有这个器件，这个脚保持高电平片选释放，不影响 AD9833 主输出。
+constexpr uint8_t PIN_AD9833_PGA_CS = 4;
+
+// AD9833 常见模块使用 25MHz 晶振。频率控制字按 freq * 2^28 / MCLK 计算。
+constexpr uint32_t AD9833_MCLK_HZ = 25000000UL;
+
+// 相位链路第一轮开路自检频率。10kHz 对面包板、74HC14 和串口日志都比较友好。
+constexpr float PHASE_BRINGUP_TEST_HZ = 10000.0f;
+
+// MCPWM Capture 输入预分频。经典 ESP32 的捕获计数器通常来自 80MHz APB。
+// 高频扫频时不能每个边沿都进中断；64 表示每 64 个上升沿捕获一次，CPU 压力明显下降。
+constexpr uint32_t PHASE_CAPTURE_PRESCALE = 64;
+
+// 捕获计时基准。当前 PlatformIO espressif32 6.x / Arduino-ESP32 2.x 使用的旧 MCPWM API
+// 文档说明 capture timer 使用 APB 时钟，ESP32 常见为 80MHz。
+constexpr float PHASE_CAPTURE_CLOCK_HZ = 80000000.0f;
+
+// 每个扫频点等待 AD9833 输出和 LC 网络稳定的时间。先取 6ms，方便开路 bring-up 稳定读数。
+constexpr uint16_t PHASE_SETTLE_MS = 6;
+
+// 每个扫频点采集窗口。窗口越长相位平均越稳定，但扫频越慢；第一版先保守取 80ms。
+constexpr uint16_t PHASE_SAMPLE_WINDOW_MS = 80;
+
+// 相位捕获至少需要几次 REF/SENSE 捕获事件，低于这个值说明 74HC14 或 AD9833 链路还没跑起来。
+constexpr uint16_t PHASE_MIN_CAPTURE_EVENTS = 4;
+
+// 低于这个频率的捕获结果暂时不作为 LC 扫频结果，避免把低速毛刺当成有效相位。
+constexpr float PHASE_MIN_VALID_FREQUENCY_HZ = 100.0f;
 
 // 继电器模块触发极性。多数 5V 模块是低电平触发；如果实物测试发现相反，只改这里。
 constexpr bool RELAY_ACTIVE_LEVEL = LOW;
