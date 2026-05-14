@@ -1,77 +1,90 @@
 #include "measure_lc.h"
-#include <driver/pcnt.h>
 #include <math.h>
+#include "ad9833_driver.h"
 #include "config.h"
 #include "hardware_control.h"
+#include "phase_capture.h"
 
 /*
   文件作用：
-  - 使用 ESP32 的 PCNT 外设统计 GPIO32 上的脉冲数。
-  - Arduino-ESP32 当前没有封装 PCNT API，因此这里直接调用 ESP-IDF 的 driver/pcnt.h。
-  - 这仍然运行在 Arduino 工程里，只是底层用 ESP32 官方外设驱动。
+  - 实现 AD9833 扫频相位法的 LC bring-up。
+  - 和旧 PCNT 计频不同，本文件不再等待“LC 自己起振”。
+  - AD9833 会主动输出一个已知频率；74HC14 把 REF/SENSE 两路整形成方波；
+    MCPWM Capture 计算两路上升沿时间差，得到相位。
+  - 当前版本先把链路跑通和日志做清楚：只要 REF/SENSE 任一路没有边沿，就直接报出原因。
 */
 
-constexpr pcnt_unit_t LC_PCNT_UNIT = PCNT_UNIT_0;
-constexpr pcnt_channel_t LC_PCNT_CHANNEL = PCNT_CHANNEL_0;
+struct PhaseSweepPoint {
+  float setFrequencyHz;
+  PhaseCaptureSample phase;
+};
+
+struct PhaseSweepResult {
+  bool hasEnoughCapture;
+  bool hasPhaseMovement;
+  uint8_t validPointCount;
+  float bestFrequencyHz;
+  float bestPhaseAbsDeg;
+  const char *status;
+};
+
+constexpr float INDUCTOR_SWEEP_HZ[] = {
+  5000.0f,
+  7000.0f,
+  10000.0f,
+  15000.0f,
+  22000.0f,
+  33000.0f,
+  47000.0f,
+  68000.0f,
+  100000.0f,
+  150000.0f,
+  220000.0f,
+};
+
+constexpr float SMALL_CAP_SWEEP_HZ[] = {
+  10000.0f,
+  15000.0f,
+  22000.0f,
+  33000.0f,
+  47000.0f,
+  68000.0f,
+  100000.0f,
+  150000.0f,
+  220000.0f,
+  330000.0f,
+  470000.0f,
+  680000.0f,
+  800000.0f,
+};
+
+constexpr float OPEN_BRINGUP_HZ[] = {
+  1000.0f,
+  5000.0f,
+  PHASE_BRINGUP_TEST_HZ,
+  50000.0f,
+  100000.0f,
+};
 
 /*
-  初始化 PCNT。
-  输入：无。
-  输出：无。
-  核心逻辑：
-  - 只统计 GPIO32 的上升沿。
-  - 不使用控制脚。
-  - 设置足够大的计数上限，200ms 内 159kHz 约 31800 个脉冲，不会溢出。
-*/
-static void configurePcntForLcInput() {
-  pcnt_config_t pcntConfig = {};
-  pcntConfig.pulse_gpio_num = PIN_LC_FREQ_INPUT;
-  pcntConfig.ctrl_gpio_num = PCNT_PIN_NOT_USED;
-  pcntConfig.unit = LC_PCNT_UNIT;
-  pcntConfig.channel = LC_PCNT_CHANNEL;
-  pcntConfig.pos_mode = PCNT_COUNT_INC;
-  pcntConfig.neg_mode = PCNT_COUNT_DIS;
-  pcntConfig.lctrl_mode = PCNT_MODE_KEEP;
-  pcntConfig.hctrl_mode = PCNT_MODE_KEEP;
-  pcntConfig.counter_h_lim = 32000;
-  pcntConfig.counter_l_lim = 0;
-
-  pcnt_unit_config(&pcntConfig);
-
-  // 简单滤波可以屏蔽极短毛刺；数值过大会吞掉高频，先取保守值。
-  pcnt_set_filter_value(LC_PCNT_UNIT, 100);
-  pcnt_filter_enable(LC_PCNT_UNIT);
-}
-
-/*
-  测量 LC 方波频率。
+  兼容旧接口：读取 REF_CAPTURE 的频率。
   输入：无。
   输出：FrequencyResult。
-  核心逻辑：
-  - 清零 PCNT。
-  - 等待固定门控时间。
-  - 读取脉冲数并换算频率。
+  背景：
+  - 旧 `l/k` 代码曾通过 PCNT 统计 GPIO32 脉冲。
+  - 新方案里 GPIO32 是 REF_CAPTURE，不再代表 LC 自激频率；
+    这个函数只作为旧诊断接口保留，避免其他模块编译断裂。
 */
 FrequencyResult measureLcFrequency() {
-  setLcFrequencyInputIdle();
-  configurePcntForLcInput();
-
-  pcnt_counter_pause(LC_PCNT_UNIT);
-  pcnt_counter_clear(LC_PCNT_UNIT);
-  pcnt_counter_resume(LC_PCNT_UNIT);
-
-  delay(LC_GATE_TIME_MS);
-
-  pcnt_counter_pause(LC_PCNT_UNIT);
-  int16_t pulseCount = 0;
-  pcnt_get_counter_value(LC_PCNT_UNIT, &pulseCount);
-  pcnt_counter_clear(LC_PCNT_UNIT);
+  ad9833SetSineFrequency(PHASE_BRINGUP_TEST_HZ);
+  delay(PHASE_SETTLE_MS);
+  const PhaseCaptureSample sample = samplePhaseAtFrequency(PHASE_BRINGUP_TEST_HZ, PHASE_SAMPLE_WINDOW_MS);
 
   FrequencyResult result;
-  result.pulses = pulseCount < 0 ? 0 : static_cast<uint32_t>(pulseCount);
-  result.frequencyHz = result.pulses * (1000.0f / LC_GATE_TIME_MS);
-  result.valid = result.frequencyHz >= LC_MIN_VALID_FREQUENCY_HZ;
-  result.status = result.valid ? "ok" : "no_frequency";
+  result.valid = sample.refOk && sample.measuredFrequencyHz >= PHASE_MIN_VALID_FREQUENCY_HZ;
+  result.pulses = sample.refEvents;
+  result.frequencyHz = sample.measuredFrequencyHz;
+  result.status = result.valid ? "ok_ref_capture" : sample.status;
   return result;
 }
 
@@ -90,32 +103,171 @@ void printFrequencyResult(const FrequencyResult &result) {
 }
 
 /*
-  测电感。
+  在一个频点采集 REF/SENSE 相位。
+  输入：
+  - label：日志标签。
+  - frequencyHz：AD9833 设定频率。
+  输出：PhaseCaptureSample。
+*/
+static PhaseCaptureSample runOnePhasePoint(const char *label, float frequencyHz) {
+  ad9833SetSineFrequency(frequencyHz);
+  delay(PHASE_SETTLE_MS);
+  const PhaseCaptureSample sample = samplePhaseAtFrequency(frequencyHz, PHASE_SAMPLE_WINDOW_MS);
+  printPhaseCaptureSample(label, sample);
+  return sample;
+}
+
+/*
+  根据一组扫频点做保守判定。
+  输入：
+  - points：扫频点数组。
+  - count：点数。
+  输出：PhaseSweepResult。
+  核心逻辑：
+  - 第一版不把“相位接近 0°”直接当谐振，因为开路直通也可能接近 0°。
+  - 只有当有效点足够多，并且相位在扫频范围内出现明显变化，才认为“可能有可找的相位特征”。
+  - 即便如此，当前仍输出 `phase_sweep_candidate`，而不是假装已经完成高精度 L/C 测量。
+*/
+static PhaseSweepResult summarizePhaseSweep(const PhaseSweepPoint *points, uint8_t count) {
+  PhaseSweepResult result = {};
+  result.bestFrequencyHz = 0.0f;
+  result.bestPhaseAbsDeg = 9999.0f;
+  result.status = "no_valid_phase_points";
+
+  float minPhase = 9999.0f;
+  float maxPhase = -9999.0f;
+
+  for (uint8_t i = 0; i < count; i++) {
+    const PhaseCaptureSample sample = points[i].phase;
+    if (!sample.valid) {
+      continue;
+    }
+
+    result.validPointCount++;
+    if (sample.phaseDeg < minPhase) {
+      minPhase = sample.phaseDeg;
+    }
+    if (sample.phaseDeg > maxPhase) {
+      maxPhase = sample.phaseDeg;
+    }
+
+    const float phaseAbs = fabs(sample.phaseDeg);
+    if (phaseAbs < result.bestPhaseAbsDeg) {
+      result.bestPhaseAbsDeg = phaseAbs;
+      result.bestFrequencyHz = points[i].setFrequencyHz;
+    }
+  }
+
+  result.hasEnoughCapture = result.validPointCount >= 3;
+  result.hasPhaseMovement = result.hasEnoughCapture && (maxPhase - minPhase >= 20.0f);
+
+  if (!result.hasEnoughCapture) {
+    result.status = "phase_capture_not_ready";
+  } else if (!result.hasPhaseMovement) {
+    result.status = "phase_flat_no_clear_resonance";
+  } else {
+    result.status = "phase_sweep_candidate";
+  }
+
+  return result;
+}
+
+/*
+  执行一组扫频并打印摘要。
+  输入：
+  - label：日志标签。
+  - frequencies：频率数组。
+  - count：频率点数量。
+  输出：PhaseSweepResult。
+*/
+static PhaseSweepResult runPhaseSweep(const char *label, const float *frequencies, uint8_t count) {
+  PhaseSweepPoint points[16] = {};
+  const uint8_t limitedCount = count > 16 ? 16 : count;
+
+  for (uint8_t i = 0; i < limitedCount; i++) {
+    points[i].setFrequencyHz = frequencies[i];
+    points[i].phase = runOnePhasePoint(label, frequencies[i]);
+  }
+
+  const PhaseSweepResult result = summarizePhaseSweep(points, limitedCount);
+
+  Serial.print(F("phase_sweep_summary | label="));
+  Serial.print(label);
+  Serial.print(F(" | valid_points="));
+  Serial.print(result.validPointCount);
+  Serial.print(F(" | best_f="));
+  Serial.print(result.bestFrequencyHz, 2);
+  Serial.print(F("Hz | best_abs_phase="));
+  Serial.print(result.bestPhaseAbsDeg, 2);
+  Serial.print(F("deg | status="));
+  Serial.println(result.status);
+
+  return result;
+}
+
+/*
+  开路相位链路 bring-up。
+  输入：无。
+  输出：串口日志。
+  操作要求：
+  - TEST_X 当前先不接 DUT。
+  - 不吸合 Cref/Lref 继电器。
+  - AD9833 PGA_OUT 仍通过 10k 注入 TEST_X，所以理论上 REF 和 SENSE 都应能看到方波；
+    REF 有、SENSE 没有，优先查 TEST_X 注入电阻、SENSE 交流耦合/偏置、74HC14 Pin3/Pin4 和 GPIO35。
+*/
+void runPhaseOpenCircuitBringup() {
+  Serial.println();
+  Serial.println(F("=== AD9833 + 74HC14 + MCPWM phase open-circuit bring-up ==="));
+  Serial.println(F("Keep DUT empty. Relays stay idle. Expect REF capture first; SENSE should also toggle if PGA_OUT reaches TEST_X through Rdrive."));
+
+  setAllHardwareIdle();
+  printAd9833Status();
+
+  const PhaseSweepResult result = runPhaseSweep(
+    "open",
+    OPEN_BRINGUP_HZ,
+    sizeof(OPEN_BRINGUP_HZ) / sizeof(OPEN_BRINGUP_HZ[0]));
+
+  if (result.status == String("phase_capture_not_ready")) {
+    Serial.println(F("phase_open_hint=check AD9833 output, PGA amplitude, 74HC14 power/bias, GPIO32/GPIO35 wiring"));
+  } else {
+    Serial.println(F("phase_open_done | if both channels are ok, next step is direct-through calibration then load sweep"));
+  }
+
+  setAllHardwareIdle();
+  Serial.println();
+}
+
+/*
+  测电感：AD9833 扫频 + Cref 标准电容。
   输入：无。
   输出：MeasurementResult。
   核心逻辑：
-  - 释放所有慢速测量支路。
-  - 吸合 Cref 继电器，把 100nF 标准电容接入。
-  - 从 GPIO32 测频。
-  - L = 1 / ((2πf)^2 C)。
+  - 吸合 Cref 继电器，让 DUT 电感与 100nF 标准电容形成被扫频的 LC 网络。
+  - 扫 5kHz~220kHz，覆盖 10mH~10uH 与 100nF 的理论谐振范围。
+  - 第一版只在相位特征明显时输出候选值，否则返回明确状态。
 */
 MeasurementResult measureInductorWithCref() {
+  Serial.println(F("lc_phase_inductor_start | AD9833 sweep with Cref relay"));
+
   setAllHardwareIdle();
   setCrefRelay(true);
   delay(120);
 
-  const FrequencyResult frequency = measureLcFrequency();
-  printFrequencyResult(frequency);
+  const PhaseSweepResult sweep = runPhaseSweep(
+    "inductor",
+    INDUCTOR_SWEEP_HZ,
+    sizeof(INDUCTOR_SWEEP_HZ) / sizeof(INDUCTOR_SWEEP_HZ[0]));
 
-  MeasurementResult result = makeEmptyResult(ComponentType::Inductor, frequency.status);
-  result.frequencyHz = frequency.frequencyHz;
+  MeasurementResult result = makeEmptyResult(ComponentType::Inductor, sweep.status);
+  result.frequencyHz = sweep.bestFrequencyHz;
 
-  if (frequency.valid) {
-    const float omega = 2.0f * PI * frequency.frequencyHz;
+  if (strcmp(sweep.status, "phase_sweep_candidate") == 0 && sweep.bestFrequencyHz >= PHASE_MIN_VALID_FREQUENCY_HZ) {
+    const float omega = 2.0f * PI * sweep.bestFrequencyHz;
     const float inductanceHenry = 1.0f / (omega * omega * LC_CREF_FARAD);
     result.value = inductanceHenry * 1000.0f;
     result.unit = "mH";
-    result.status = "ok";
+    result.status = "phase_candidate_needs_calibration";
   }
 
   setRelaysIdle();
@@ -123,34 +275,37 @@ MeasurementResult measureInductorWithCref() {
 }
 
 /*
-  测小电容。
+  测小电容：AD9833 扫频 + Lref 标准电感。
   输入：无。
   输出：MeasurementResult。
   核心逻辑：
-  - 吸合 Lref 继电器，把 1mH 标准电感接入。
-  - 从 GPIO32 测频。
-  - C = 1 / ((2πf)^2 L)。
+  - 吸合 Lref 继电器，让 DUT 小电容与 1mH 标准电感形成被扫频的 LC 网络。
+  - 扫 10kHz~800kHz，覆盖 100nF~约 40pF 的主要发挥范围。
+  - 当前仍是 bring-up/候选结果，必须后续用已知电容实测校准后再收紧为正式测量。
 */
 MeasurementResult measureSmallCapacitorWithLref() {
+  Serial.println(F("lc_phase_small_cap_start | AD9833 sweep with Lref relay"));
+
   setAllHardwareIdle();
   setLrefRelay(true);
   delay(120);
 
-  const FrequencyResult frequency = measureLcFrequency();
-  printFrequencyResult(frequency);
+  const PhaseSweepResult sweep = runPhaseSweep(
+    "small_cap",
+    SMALL_CAP_SWEEP_HZ,
+    sizeof(SMALL_CAP_SWEEP_HZ) / sizeof(SMALL_CAP_SWEEP_HZ[0]));
 
-  MeasurementResult result = makeEmptyResult(ComponentType::SmallCapacitor, frequency.status);
-  result.frequencyHz = frequency.frequencyHz;
+  MeasurementResult result = makeEmptyResult(ComponentType::SmallCapacitor, sweep.status);
+  result.frequencyHz = sweep.bestFrequencyHz;
 
-  if (frequency.valid) {
-    const float omega = 2.0f * PI * frequency.frequencyHz;
+  if (strcmp(sweep.status, "phase_sweep_candidate") == 0 && sweep.bestFrequencyHz >= PHASE_MIN_VALID_FREQUENCY_HZ) {
+    const float omega = 2.0f * PI * sweep.bestFrequencyHz;
     const float capacitanceFarad = 1.0f / (omega * omega * LC_LREF_HENRY);
     result.value = capacitanceFarad * 1000000000.0f;
     result.unit = "nF";
-    result.status = "ok";
+    result.status = "phase_candidate_needs_calibration";
   }
 
   setRelaysIdle();
   return result;
 }
-

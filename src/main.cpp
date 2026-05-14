@@ -1,8 +1,10 @@
 #include <Arduino.h>
+#include "ad9833_driver.h"
 #include "config.h"
 #include "display_ui.h"
 #include "hardware_control.h"
 #include "measure_resistor.h"
+#include "phase_capture.h"
 #include "serial_console.h"
 #include "web_server.h"
 
@@ -28,6 +30,8 @@ void setup() {
   delay(1000);
 
   initializeHardwarePins();
+  initializeAd9833Driver();
+  initializePhaseCapture();
   initializeDisplayUi();
   initializeWebServer();
   printConsoleHelp();

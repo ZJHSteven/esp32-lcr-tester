@@ -1,5 +1,6 @@
 #include "serial_console.h"
 #include "display_ui.h"
+#include "ad9833_driver.h"
 #include "hardware_diagnostic.h"
 #include "hardware_control.h"
 #include "identify.h"
@@ -39,6 +40,7 @@ void printConsoleHelp() {
   Serial.println(F("  x : full auto identify R/C/L according to final plan"));
   Serial.println(F("  l : measure inductor by LC frequency, Cref relay"));
   Serial.println(F("  k : measure small capacitor by LC frequency, Lref relay"));
+  Serial.println(F("  f : AD9833/74HC14/MCPWM phase bring-up, no relay, keep TEST_X open"));
   Serial.println(F("  g : ringdown experiment, ESR pulse knocks Lref + DUT capacitor"));
   Serial.println(F("  t : relay actuation diagnostic, Cref/Lref active windows"));
   Serial.println(F("  y : LC input GPIO32 level diagnostic"));
@@ -108,6 +110,9 @@ void handleSerialConsole() {
       const MeasurementResult result = measureSmallCapacitorWithLref();
       recordsAdd(result);
       printMeasurementResult(result);
+    } else if (command == 'f' || command == 'F') {
+      autoResistancePrintEnabled = false;
+      runPhaseOpenCircuitBringup();
     } else if (command == 'g' || command == 'G') {
       autoResistancePrintEnabled = false;
       const MeasurementResult result = measureSmallCapacitorByRingdownExperiment();

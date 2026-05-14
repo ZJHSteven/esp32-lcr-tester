@@ -5,12 +5,13 @@
 
 /*
   文件作用：
-  - 本模块负责 LC 振荡测频、电感测量和小电容测量。
-  - 硬件路径来自最终方案：
-    1) 测电感：未知电感 + 继电器接入 Cref=100nF。
-    2) 测小电容：未知小电容 + 继电器接入 Lref=1mH。
-    3) LM393 把振荡波形整形成方波，送入 GPIO32。
-  - 如果没有稳定频率，本模块必须返回 no_frequency，不能伪造测量值。
+  - 本模块负责 AD9833 扫频相位法的第一版 bring-up。
+  - 旧 LC 自激/PCNT 方案已经确认不再作为主线；现在的硬件路径是：
+    1) AD9833 PGA_OUT 通过 10k 注入 TEST_X；
+    2) REF：PGA_OUT 经 100nF 交流耦合 + 1.65V 偏置 + 74HC14 后进 GPIO32；
+    3) SENSE：TEST_X 经同样整形后进 GPIO35；
+    4) ESP32 MCPWM Capture 用同一个计数器记录两路上升沿时间戳。
+  - 当前第一目标是证明 REF/SENSE 两路都有稳定方波，再逐步上负载找谐振。
 */
 
 struct FrequencyResult {
@@ -21,7 +22,7 @@ struct FrequencyResult {
 };
 
 FrequencyResult measureLcFrequency();
+void runPhaseOpenCircuitBringup();
 MeasurementResult measureInductorWithCref();
 MeasurementResult measureSmallCapacitorWithLref();
 void printFrequencyResult(const FrequencyResult &result);
-

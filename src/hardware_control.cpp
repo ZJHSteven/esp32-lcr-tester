@@ -245,5 +245,10 @@ void printHardwarePinMap() {
   Serial.print(F("  GPIO"));
   Serial.print(PIN_RELAY_LREF);
   Serial.println(F(" -> relay Lref control, active level configured in config.h"));
-  Serial.println(F("  GPIO32 -> LM393 LC frequency input"));
+  Serial.println(F("  GPIO23 -> AD9833 DAT / SDATA"));
+  Serial.println(F("  GPIO5 -> AD9833 CLK / SCLK"));
+  Serial.println(F("  GPIO13 -> AD9833 FSY / FSYNC"));
+  Serial.println(F("  GPIO4 -> AD9833 PGA_CS / digital potentiometer CS"));
+  Serial.println(F("  GPIO32 -> 74HC14 REF_CAPTURE, AD9833 PGA_OUT phase"));
+  Serial.println(F("  GPIO35 -> 74HC14 SENSE_CAPTURE, TEST_X phase"));
 }
