@@ -42,16 +42,18 @@ static bool isOpenByOneMegaProbe() {
 }
 
 /*
-  用更低阻值参考档确认“真的开路”。
+  用更低阻值参考档确认直流上是否仍然像开路。
   输入：无。
   输出：MeasurementResult。
   核心逻辑：
   - 如果 TEST_X 真的什么都没接，那么 10kΩ 档和 1kΩ 档也都会被拉到高电平。
   - 如果 TEST_X 接了 10kΩ 到 GND，那么 10kΩ 档应读到约半电源电压，1kΩ 档也应读到明显低于开路的电压。
-  - 如果这里测到有效电阻，就返回 RESISTOR；如果测到低压短路，就返回 SHORT；如果仍然高电平，才返回 OPEN。
+  - 如果这里测到有效电阻，就返回 RESISTOR；如果测到低压短路，就返回 SHORT。
+  - 如果仍然高电平，只能说明“直流像开路”，还不能最终返回 OPEN。
+    原因是小电容在直流下天然不导通，也会像开路；必须继续尝试 RC/LC。
 */
-static MeasurementResult confirmOpenWithStrongReferenceRanges() {
-  Serial.println(F("open_probe_confirm | R1M looks open, checking R10K/R1K before final OPEN"));
+static MeasurementResult confirmDcOpenWithStrongReferenceRanges() {
+  Serial.println(F("open_probe_confirm | R1M looks open, checking R10K/R1K before RC/LC tests"));
 
   const ResistanceResult tenK = measureResistanceOnRange(RANGE_10K);
   printResistanceResult(tenK);
@@ -77,7 +79,42 @@ static MeasurementResult confirmOpenWithStrongReferenceRanges() {
     return makeEmptyResult(ComponentType::Short, "short_seen_on_R1K_confirm");
   }
 
-  return makeEmptyResult(ComponentType::Open, "open_confirmed_by_R1M_R10K_R1K");
+  return makeEmptyResult(ComponentType::Unknown, "dc_open_confirmed_keep_testing");
+}
+
+/*
+  尝试非电阻测量路径。
+  输入：无。
+  输出：MeasurementResult。
+  核心逻辑：
+  - 直流无法区分“真开路”和“小电容”，所以这里集中尝试 RC 与 LC。
+  - 大电容优先走 100kΩ RC 曲线；测到有效充电曲线后再附带 ESR 趋势。
+  - LC 电感和 LC 小电容只在频率有效时返回 ok；没有频率时只打印 no_frequency，不伪造数值。
+*/
+static MeasurementResult tryReactiveComponentPaths() {
+  MeasurementResult capacitor = measureCapacitanceWithRc100kResult(CAP_RC_PROBE_TIMEOUT_US);
+  printMeasurementResult(capacitor);
+
+  if (isValidCapacitanceResult(capacitor)) {
+    MeasurementResult esr = measureEsrTrend();
+    capacitor.esrLevel = esr.esrLevel;
+    capacitor.esrPulseMilliVolts = esr.esrPulseMilliVolts;
+    return capacitor;
+  }
+
+  MeasurementResult inductor = measureInductorWithCref();
+  printMeasurementResult(inductor);
+  if (inductor.type == ComponentType::Inductor && strcmp(inductor.status, "ok") == 0) {
+    return inductor;
+  }
+
+  MeasurementResult smallCap = measureSmallCapacitorWithLref();
+  printMeasurementResult(smallCap);
+  if (smallCap.type == ComponentType::SmallCapacitor && strcmp(smallCap.status, "ok") == 0) {
+    return smallCap;
+  }
+
+  return makeEmptyResult(ComponentType::Unknown, "reactive_paths_not_identified");
 }
 
 /*
@@ -96,11 +133,21 @@ MeasurementResult identifyComponent() {
   Serial.println(F("identify_start"));
 
   if (isOpenByOneMegaProbe()) {
-    MeasurementResult confirmed = confirmOpenWithStrongReferenceRanges();
-    if (confirmed.type == ComponentType::Open || confirmed.type == ComponentType::Resistor || confirmed.type == ComponentType::Short) {
-      recordsAdd(confirmed);
-      return confirmed;
+    MeasurementResult dcResult = confirmDcOpenWithStrongReferenceRanges();
+    if (dcResult.type == ComponentType::Resistor || dcResult.type == ComponentType::Short) {
+      recordsAdd(dcResult);
+      return dcResult;
     }
+
+    MeasurementResult reactive = tryReactiveComponentPaths();
+    if (reactive.type == ComponentType::Capacitor || reactive.type == ComponentType::Inductor || reactive.type == ComponentType::SmallCapacitor) {
+      recordsAdd(reactive);
+      return reactive;
+    }
+
+    MeasurementResult open = makeEmptyResult(ComponentType::Open, "open_after_dc_rc_lc_checks");
+    recordsAdd(open);
+    return open;
   }
 
   MeasurementResult resistor = measureResistanceAsMeasurement();
@@ -111,29 +158,10 @@ MeasurementResult identifyComponent() {
     return resistor;
   }
 
-  MeasurementResult capacitor = measureCapacitanceWithRc100kResult(CAP_RC_PROBE_TIMEOUT_US);
-  printMeasurementResult(capacitor);
-
-  if (isValidCapacitanceResult(capacitor)) {
-    MeasurementResult esr = measureEsrTrend();
-    capacitor.esrLevel = esr.esrLevel;
-    capacitor.esrPulseMilliVolts = esr.esrPulseMilliVolts;
-    recordsAdd(capacitor);
-    return capacitor;
-  }
-
-  MeasurementResult inductor = measureInductorWithCref();
-  printMeasurementResult(inductor);
-  if (inductor.type == ComponentType::Inductor && strcmp(inductor.status, "ok") == 0) {
-    recordsAdd(inductor);
-    return inductor;
-  }
-
-  MeasurementResult smallCap = measureSmallCapacitorWithLref();
-  printMeasurementResult(smallCap);
-  if (smallCap.type == ComponentType::SmallCapacitor && strcmp(smallCap.status, "ok") == 0) {
-    recordsAdd(smallCap);
-    return smallCap;
+  MeasurementResult reactive = tryReactiveComponentPaths();
+  if (reactive.type == ComponentType::Capacitor || reactive.type == ComponentType::Inductor || reactive.type == ComponentType::SmallCapacitor) {
+    recordsAdd(reactive);
+    return reactive;
   }
 
   MeasurementResult unknown = makeEmptyResult(ComponentType::Unknown, "not_identified");

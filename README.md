@@ -63,10 +63,10 @@ measurement | type=RESISTOR | value=226.765793ohm | status=ok
 意思是：自动识别认为这是电阻，阻值约 `226.8Ω`，对应你接的 220Ω 电阻，误差在当前面包板和 ESP32 ADC 条件下是合理的。
 
 ```text
-measurement | type=OPEN | value=0.000000 | status=open_confirmed_by_R1M_R10K_R1K
+measurement | type=OPEN | value=0.000000 | status=open_after_dc_rc_lc_checks
 ```
 
-意思是：1M、10k、1k 三个参考档都确认 TEST_X 被拉到高电平，固件判断当前是开路。
+意思是：直流探测像开路，RC 电容和 LC 振荡路径也没有识别到有效元件，固件最终判断当前是开路。
 
 ## 四、电阻调试行怎么看
 
@@ -131,17 +131,21 @@ measurement | type=RESISTOR | value=226.765793ohm | status=ok
 
 ```text
 resistor | range=R1M | ... | status=open_or_above_range
-open_probe_confirm | R1M looks open, checking R10K/R1K before final OPEN
+open_probe_confirm | R1M looks open, checking R10K/R1K before RC/LC tests
 resistor | range=R10K | ... | status=open_or_above_range
 resistor | range=R1K | ... | status=open_or_above_range
-measurement | type=OPEN | status=open_confirmed_by_R1M_R10K_R1K
+cap_rc_start | connect capacitor between TEST_X and GND
+lc_frequency | pulses=0 | frequency=0.00Hz | status=no_frequency
+measurement | type=OPEN | status=open_after_dc_rc_lc_checks
 ```
 
 读法：
 
 - 1MΩ 轻探测先怀疑开路。
 - 固件继续用 10kΩ 和 1kΩ 复核。
-- 三档都像开路，所以最终结论是 `OPEN`。
+- 三档都像开路时，还不能马上下结论，因为小电容在直流下也像开路。
+- 固件会继续尝试 RC 电容和 LC 振荡。
+- 如果 RC/LC 都没有识别到有效元件，最终结论才是 `OPEN`。
 
 ## 六、电容输出怎么看
 
@@ -171,7 +175,7 @@ measurement | type=CAPACITOR | value=10.000000uF | status=ok | esr=MID | esr_pul
 | `discharge_failed` | 自动放电后电压仍太高 | 查 GPIO16 放电 MOS、电容极性、残余电压 |
 | `timeout_or_no_capacitance` | 超时仍没到目标电压 | 可能电容太大、没接好、漏电大，或不是这个量程 |
 
-注意：`c` 主要适合 `1uF～100uF` 这类大电容。你现在接的 `100nF` 理论时间常数只有 `100kΩ * 100nF = 10ms`，能看到变化，但很容易受导线寄生电容和程序采样延迟影响。`100pF～100nF` 后续更适合用 `k` 的 LC 小电容路线。
+注意：`c` 主要适合 `1uF～100uF` 这类大电容。你现在接的 `100nF～110nF` 理论时间常数只有约 `10ms～11ms`，能看到变化，但很容易受导线寄生电容和程序采样延迟影响。`100pF～100nF` 更适合用 `k` 的 LC 小电容路线。
 
 ## 七、LC 和 ESR 输出怎么看
 
@@ -209,6 +213,7 @@ measurement | type=CAPACITOR | value=0.000000 | status=trend_only | esr=LOW | es
 | 开路时读到低电压 | 某支路误接入、放电 MOS 未关、继电器误吸合 | 发 `s`，再发 `o` |
 | 电容 `discharge_failed` | 电容没放干净、极性错、放电 MOS 没工作 | 先查 GPIO16 放电支路 |
 | LC 一直 `no_frequency` | LM393 没有方波、继电器没吸合、LC 回路没振荡 | 先用示波器/逻辑分析仪看 GPIO32 |
+| 100nF/110nF 被自动识别成 OPEN | 旧逻辑只做直流开路判断，或 LC 没有起振 | 新逻辑会继续尝试 RC/LC；若 `k` 仍是 `no_frequency`，先排 LC 硬件 |
 | ESR 趋势不稳定 | ESP32 ADC 抓高速瞬态能力有限 | 只看趋势，后续用已知电容校准阈值 |
 
 ## 九、推荐读串口顺序
