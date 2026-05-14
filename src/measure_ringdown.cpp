@@ -13,10 +13,33 @@
   - 如果抓不到足够边沿，说明当前比较器阈值、敲击能量、LC 阻尼或接线仍不足以让数字口看到振铃。
 */
 
-constexpr uint16_t RINGDOWN_PRECHARGE_US = 250;
-constexpr uint32_t RINGDOWN_CAPTURE_US = 12000;
+constexpr uint32_t RINGDOWN_CAPTURE_US = 16000;
 constexpr uint8_t RINGDOWN_MAX_EDGES = 24;
-constexpr uint16_t RINGDOWN_SAMPLE_DELAY_US = 2;
+constexpr uint16_t RINGDOWN_SAMPLE_DELAY_US = 1;
+
+struct RingdownTrial {
+  uint16_t pulseUs;
+  uint16_t settleAfterPulseUs;
+};
+
+struct RingdownCapture {
+  uint8_t edgeCount;
+  int startLevel;
+  int endLevel;
+  float frequencyHz;
+  float capacitanceNf;
+};
+
+constexpr RingdownTrial RINGDOWN_TRIALS[] = {
+  {50, 0},
+  {100, 0},
+  {250, 0},
+  {500, 0},
+  {1000, 0},
+  {250, 20},
+  {500, 20},
+  {1000, 20},
+};
 
 /*
   捕捉 GPIO32 上的边沿时间。
@@ -29,9 +52,11 @@ constexpr uint16_t RINGDOWN_SAMPLE_DELAY_US = 2;
   - 100nF + 1mH 理论频率约 15.9kHz，周期约 62.8us；
     2us 采样间隔足以粗略抓到边沿，但不是高精度示波器。
 */
-static uint8_t captureLcInputEdges(uint32_t *edgeTimes, uint8_t maxEdges) {
+static RingdownCapture captureLcInputEdges(uint32_t *edgeTimes, uint8_t maxEdges) {
+  RingdownCapture capture = {};
   uint8_t edgeCount = 0;
   int previousLevel = digitalRead(PIN_LC_FREQ_INPUT);
+  capture.startLevel = previousLevel;
   const uint32_t startUs = micros();
 
   while (micros() - startUs < RINGDOWN_CAPTURE_US && edgeCount < maxEdges) {
@@ -44,7 +69,11 @@ static uint8_t captureLcInputEdges(uint32_t *edgeTimes, uint8_t maxEdges) {
     delayMicroseconds(RINGDOWN_SAMPLE_DELAY_US);
   }
 
-  return edgeCount;
+  capture.edgeCount = edgeCount;
+  capture.endLevel = previousLevel;
+  capture.frequencyHz = 0.0f;
+  capture.capacitanceNf = 0.0f;
+  return capture;
 }
 
 /*
@@ -74,25 +103,71 @@ static float estimateFrequencyFromEdges(const uint32_t *edgeTimes, uint8_t edgeC
 }
 
 /*
-  打印捕捉到的边沿时间，便于人工判断有没有振铃。
+  根据频率和 Lref 反推小电容。
   输入：
-  - edgeTimes：边沿时间数组。
-  - edgeCount：边沿数量。
-  输出：串口文本。
+  - frequencyHz：振铃频率。
+  输出：电容，单位 nF；频率无效时返回 0。
 */
-static void printRingdownEdges(const uint32_t *edgeTimes, uint8_t edgeCount) {
-  Serial.print(F("ringdown_edges | count="));
-  Serial.print(edgeCount);
-  Serial.print(F(" | times_us="));
+static float capacitanceNfFromFrequency(float frequencyHz) {
+  if (frequencyHz < LC_MIN_VALID_FREQUENCY_HZ) {
+    return 0.0f;
+  }
+  const float omega = 2.0f * PI * frequencyHz;
+  const float capacitanceFarad = 1.0f / (omega * omega * LC_LREF_HENRY);
+  return capacitanceFarad * 1000000000.0f;
+}
 
-  for (uint8_t i = 0; i < edgeCount; i++) {
-    if (i > 0) {
-      Serial.print(',');
-    }
-    Serial.print(edgeTimes[i]);
+/*
+  打印一次实验档位的摘要。
+  输入：
+  - trial：本次敲击参数。
+  - capture：捕捉摘要。
+  输出：单行串口文本。
+*/
+static void printRingdownTrialSummary(const RingdownTrial &trial, const RingdownCapture &capture) {
+  Serial.print(F("ringdown_trial | pulse_us="));
+  Serial.print(trial.pulseUs);
+  Serial.print(F(" | settle_us="));
+  Serial.print(trial.settleAfterPulseUs);
+  Serial.print(F(" | start_level="));
+  Serial.print(capture.startLevel);
+  Serial.print(F(" | end_level="));
+  Serial.print(capture.endLevel);
+  Serial.print(F(" | edges="));
+  Serial.print(capture.edgeCount);
+  Serial.print(F(" | frequency="));
+  Serial.print(capture.frequencyHz, 2);
+  Serial.print(F("Hz | C="));
+  Serial.print(capture.capacitanceNf, 3);
+  Serial.println(F("nF"));
+}
+
+/*
+  执行一次敲击档位。
+  输入：
+  - trial：脉冲宽度和释放后等待时间。
+  输出：RingdownCapture。
+  核心逻辑：
+  - GPIO17 输出 HIGH，通过 220Ω 给 TEST_X 注入能量。
+  - 释放为高阻。
+  - 可选等待极短时间，用于避开“脉冲释放瞬间”的非振铃毛刺。
+  - 捕捉 GPIO32 的数字边沿。
+*/
+static RingdownCapture runOneRingdownTrial(const RingdownTrial &trial) {
+  uint32_t edgeTimes[RINGDOWN_MAX_EDGES] = {};
+
+  setEsrPulseLevel(true);
+  delayMicroseconds(trial.pulseUs);
+  setEsrPulseHighZ();
+
+  if (trial.settleAfterPulseUs > 0) {
+    delayMicroseconds(trial.settleAfterPulseUs);
   }
 
-  Serial.println();
+  RingdownCapture capture = captureLcInputEdges(edgeTimes, RINGDOWN_MAX_EDGES);
+  capture.frequencyHz = estimateFrequencyFromEdges(edgeTimes, capture.edgeCount);
+  capture.capacitanceNf = capacitanceNfFromFrequency(capture.frequencyHz);
+  return capture;
 }
 
 /*
@@ -107,7 +182,7 @@ static void printRingdownEdges(const uint32_t *edgeTimes, uint8_t edgeCount) {
   - 如果边沿足够，按 C = 1 / ((2πf)^2 Lref) 反推电容。
 */
 MeasurementResult measureSmallCapacitorByRingdownExperiment() {
-  Serial.println(F("ringdown_start | DUT capacitor between TEST_X and GND, Lref relay will be enabled"));
+  Serial.println(F("ringdown_start | quiet sweep | DUT capacitor between TEST_X and GND, Lref relay enabled"));
 
   setAllHardwareIdle();
   delay(50);
@@ -115,32 +190,39 @@ MeasurementResult measureSmallCapacitorByRingdownExperiment() {
   delay(120);
   setLcFrequencyInputIdle();
 
-  uint32_t edgeTimes[RINGDOWN_MAX_EDGES] = {};
+  RingdownCapture bestCapture = {};
+  RingdownTrial bestTrial = RINGDOWN_TRIALS[0];
 
-  setEsrPulseLevel(true);
-  delayMicroseconds(RINGDOWN_PRECHARGE_US);
-  setEsrPulseHighZ();
+  for (uint8_t i = 0; i < sizeof(RINGDOWN_TRIALS) / sizeof(RINGDOWN_TRIALS[0]); i++) {
+    const RingdownTrial trial = RINGDOWN_TRIALS[i];
+    const RingdownCapture capture = runOneRingdownTrial(trial);
+    printRingdownTrialSummary(trial, capture);
 
-  const uint8_t edgeCount = captureLcInputEdges(edgeTimes, RINGDOWN_MAX_EDGES);
-  printRingdownEdges(edgeTimes, edgeCount);
+    if (capture.edgeCount > bestCapture.edgeCount) {
+      bestCapture = capture;
+      bestTrial = trial;
+    }
 
-  const float frequencyHz = estimateFrequencyFromEdges(edgeTimes, edgeCount);
-  MeasurementResult result = makeEmptyResult(ComponentType::SmallCapacitor, edgeCount >= 4 ? "ringdown_detected" : "no_ringdown_edges");
-  result.frequencyHz = frequencyHz;
+    delay(30);
+  }
 
-  Serial.print(F("ringdown_result | edges="));
-  Serial.print(edgeCount);
+  MeasurementResult result = makeEmptyResult(ComponentType::SmallCapacitor, bestCapture.edgeCount >= 4 ? "ringdown_detected" : "no_ringdown_edges");
+  result.frequencyHz = bestCapture.frequencyHz;
+
+  Serial.print(F("ringdown_best | pulse_us="));
+  Serial.print(bestTrial.pulseUs);
+  Serial.print(F(" | settle_us="));
+  Serial.print(bestTrial.settleAfterPulseUs);
+  Serial.print(F(" | edges="));
+  Serial.print(bestCapture.edgeCount);
   Serial.print(F(" | frequency="));
-  Serial.print(frequencyHz, 2);
+  Serial.print(bestCapture.frequencyHz, 2);
   Serial.print(F("Hz"));
 
-  if (frequencyHz >= LC_MIN_VALID_FREQUENCY_HZ) {
-    const float omega = 2.0f * PI * frequencyHz;
-    const float capacitanceFarad = 1.0f / (omega * omega * LC_LREF_HENRY);
-    result.value = capacitanceFarad * 1000000000.0f;
+  if (bestCapture.frequencyHz >= LC_MIN_VALID_FREQUENCY_HZ) {
+    result.value = bestCapture.capacitanceNf;
     result.unit = "nF";
     result.status = "ok_ringdown_experiment";
-
     Serial.print(F(" | C="));
     Serial.print(result.value, 3);
     Serial.print(F("nF"));
