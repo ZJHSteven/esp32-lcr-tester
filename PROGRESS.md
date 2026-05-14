@@ -34,6 +34,7 @@
 - 当前新异常：10kΩ 接到 X 端后，`x` 打印 `R1M raw=3961 mv_cal=3044mV status=open_or_above_range` 并返回 `OPEN | open_by_1m_probe`；理论上 1M 参考 + 10kΩ 到 GND 应接近 33mV，所以优先排查 GPIO25/1M 支路是否接到 TEST_X、10kΩ 是否真接 `TEST_X-GND`、GND 是否共地。
 - 本轮软件修复：`x` 不再只凭 1MΩ 轻探测直接返回 OPEN；会继续用 R10K/R1K 强确认。新增串口 `d` 命令，可在已知 DUT 接入时打印 R1M/R100K/R10K/R1K 四档诊断。
 - 本轮验证状态：`pio run` 已通过；上传 COM8 当前失败，PlatformIO/esptool 报 `Could not open COM8`，随后 pyserial 打开 COM8 报 `PermissionError(13, 拒绝访问)`，判断端口被其他程序占用或串口监视器未关闭，需释放串口后再上传并实测 `d`/`x`。
+- 用户手动上传后实测：10kΩ 仍接在 X 端时，`x` 已执行 R1M -> R10K -> R1K 复核，但 R10K/R1K 都读到 `raw=4095 mv_cal=3113mV open_or_above_range`。理论上 10kΩ DUT 接在 `TEST_X-GND` 时，R10K 档应接近半电源电压，R1M 档应接近低电压；因此当前优先判断为硬件连接问题：DUT 没有真正接到 ADC 所在的 TEST_X 节点、另一端没有接到 ESP32 GND、面包板电源负轨断开，或夹子/导线/端子接触不通。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。
