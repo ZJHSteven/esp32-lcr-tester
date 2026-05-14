@@ -20,21 +20,22 @@
 ## 实现清单
 - [x] 正式原理图开路自检通过。
 - [x] 旧单文件实验固件废弃，改成模块化结构。
-- [ ] 更新 `.gitignore`，保护本地 WiFi 凭据文件。
-- [ ] 增加统一测量结果模型和最近 5 次记录模块。
-- [ ] 增加继电器控制函数，支持 Cref/Lref 单独吸合并默认释放。
-- [ ] 增加 LC 测频模块：GPIO32 + ESP32 PCNT，输出频率、计数、状态。
-- [ ] 增加电感测量：Cref=100nF，公式 `L = 1 / ((2πf)^2 Cref)`。
-- [ ] 增加小电容测量：Lref=1mH，公式 `C = 1 / ((2πf)^2 Lref)`。
-- [ ] 增加 ESR 趋势模块：放电后短脉冲采样，输出 LOW/MID/HIGH/UNKNOWN。
-- [ ] 增加自动识别模块：开路 -> 电阻 -> 大电容 RC -> LC 电感/小电容 -> 未识别。
-- [ ] 增加 WiFi/Web API 模块：`/api/status`、`/api/measure/*`、`/api/records`。
-- [ ] 增加电脑端前端调试页：填写 ESP32 IP，触发测量并显示结果/记录。
-- [ ] 串口命令扩展：`x` 自动识别、`l` 电感、`k` 小电容、`e` ESR、`w` Web 状态。
-- [ ] 构建通过。
-- [ ] 上传到 COM8。
-- [ ] 串口回归测试：开路、电阻、电容、LC 无信号、ESR 空载边界。
-- [ ] HTTP API 回归测试：能返回 JSON，前端能显示。
+- [x] 更新 `.gitignore`，保护本地 WiFi 凭据文件。
+- [x] 增加统一测量结果模型和最近 5 次记录模块。
+- [x] 增加继电器控制函数，支持 Cref/Lref 单独吸合；默认回到高阻安全态。
+- [x] 增加 LC 测频模块：GPIO32 + ESP32 PCNT，输出频率、计数、状态。
+- [x] 增加电感测量：Cref=100nF，公式 `L = 1 / ((2πf)^2 Cref)`。
+- [x] 增加小电容测量：Lref=1mH，公式 `C = 1 / ((2πf)^2 Lref)`。
+- [x] 增加 ESR 趋势模块：放电后短脉冲采样，输出 LOW/MID/HIGH/UNKNOWN。
+- [x] 增加自动识别模块：开路 -> 电阻 -> 大电容 RC -> LC 电感/小电容 -> 未识别。
+- [x] 增加 WiFi/Web API 模块：`/api/status`、`/api/measure/*`、`/api/records`。
+- [x] 增加电脑端前端调试页：填写 ESP32 IP，触发测量并显示结果/记录。
+- [x] 串口命令扩展：`x` 自动识别、`l` 电感、`k` 小电容、`e` ESR、`w` Web 状态。
+- [x] 构建通过。
+- [x] 上传到 COM8。
+- [x] 串口回归测试：开路自检与开路自动识别通过。
+- [ ] 串口回归测试：电阻、电容、LC 有/无信号、ESR 空载边界需要接入对应实物继续测。
+- [ ] HTTP API 回归测试：电脑需连接 ESP32 AP，或创建本地 `src/wifi_secrets.h` 让 ESP32 加入手机热点。
 
 ## 验收标准
 - `pio run` 通过。
@@ -46,6 +47,15 @@
 - 后续接入电感或小电容并调好 LM393 后，LC 命令能输出频率和推算 L/C。
 - 最近 5 次记录可通过串口和 Web API 查询。
 - 前端页面能访问 ESP32 IP，触发自动识别并显示最近 5 条记录。
+
+## 本轮实测结果
+- 构建：`%USERPROFILE%\.platformio\penv\Scripts\pio.exe run` 通过。
+- 上传：`%USERPROFILE%\.platformio\penv\Scripts\pio.exe run -t upload --upload-port COM8` 通过。
+- 继电器安全修复前，开路自检曾全部掉到 `142mV`，判断为继电器控制脚持续输出导致实物模块误吸合或把 LC 支路带入 TEST_X。
+- 修复后，继电器默认恢复高阻；`o` 开路自检结果为 `R1M≈2999mV`，`R100K/R10K/R1K≈3113mV`，全部 `open_or_above_range`。
+- `x` 自动识别在 TEST_X 开路状态下返回 `OPEN | status=open_by_1m_probe`，符合当前实物状态。
+- `w` 显示 Web 后端已启动为 AP 模式：`192.168.4.1`，SSID `ESP32-LCR-Tester`。
+- 当前电脑没有连接 ESP32 AP，因此从 Windows 直接请求 `http://192.168.4.1/api/status` 超时；这属于网络连接条件未满足，不是固件构建失败。
 
 ## 已知硬件注意事项
 - GPIO18/GPIO19 控制的继电器模块触发极性可能是低电平触发，代码里必须集中配置，不能散落硬编码。
