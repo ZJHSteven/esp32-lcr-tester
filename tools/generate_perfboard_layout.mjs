@@ -274,7 +274,7 @@ const placements = [
     kind: "capacitor",
     pins: [
       ["1", "CREF_RELAYED", 62, 19, "CREF_RELAYED"],
-      ["2", "GND", 62, 28, "GND"],
+      ["2", "GND", 61, 28, "GND"],
     ],
   },
   {
@@ -283,7 +283,7 @@ const placements = [
     kind: "inductor",
     pins: [
       ["1", "LREF_RELAYED", 62, 26, "LREF_RELAYED"],
-      ["2", "GND", 62, 28, "GND"],
+      ["2", "GND", 63, 28, "GND"],
     ],
   },
 ];
