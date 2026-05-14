@@ -367,6 +367,7 @@ void runPhaseOpenCircuitBringup() {
     Serial.println(F("phase_open_done | if both channels are ok, next step is direct-through calibration then load sweep"));
   }
 
+  ad9833DisableOutput();
   setAllHardwareIdle();
   Serial.println();
 }
@@ -403,6 +404,7 @@ MeasurementResult measureInductorWithCref() {
     result.status = "phase_candidate_needs_calibration";
   }
 
+  ad9833DisableOutput();
   setRelaysIdle();
   return result;
 }
@@ -439,6 +441,7 @@ MeasurementResult measureSmallCapacitorWithLref() {
     result.status = "phase_candidate_needs_calibration";
   }
 
+  ad9833DisableOutput();
   setRelaysIdle();
   return result;
 }

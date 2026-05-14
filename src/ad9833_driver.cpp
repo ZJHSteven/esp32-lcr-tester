@@ -86,7 +86,7 @@ void initializeAd9833Driver() {
   SPI.begin(PIN_AD9833_CLK, -1, PIN_AD9833_DATA, -1);
 
   ad9833SetPgaRaw(255);
-  ad9833SetSineFrequency(PHASE_BRINGUP_TEST_HZ);
+  ad9833DisableOutput();
   ad9833Initialized = true;
 }
 
