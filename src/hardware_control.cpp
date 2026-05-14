@@ -40,6 +40,7 @@ static void setReferenceHighZ(uint8_t pin) {
 */
 void initializeHardwarePins() {
   pinMode(PIN_ADC_TEST_X, INPUT);
+  pinMode(PIN_LC_FREQ_INPUT, INPUT);
 
   analogReadResolution(12);
   analogSetPinAttenuation(PIN_ADC_TEST_X, ADC_11db);
@@ -62,6 +63,7 @@ void setAllHardwareIdle() {
   setDischargeMos(false);
   setEsrPulseHighZ();
   setRelaysIdle();
+  setLcFrequencyInputIdle();
 }
 
 /*
@@ -121,18 +123,82 @@ void setEsrPulseHighZ() {
 }
 
 /*
+  设置 ESR 脉冲脚电平。
+  输入：highLevel，true 输出 HIGH，false 输出 LOW。
+  输出：无。
+  核心逻辑：
+  - 只有 ESR 趋势测试期间才调用本函数。
+  - 测完必须回到 setEsrPulseHighZ()，避免 220Ω 支路长期影响 TEST_X。
+*/
+void setEsrPulseLevel(bool highLevel) {
+  pinMode(PIN_ESR_PULSE, OUTPUT);
+  digitalWrite(PIN_ESR_PULSE, highLevel ? HIGH : LOW);
+}
+
+/*
   让继电器控制脚进入空闲态。
   输入：无。
   输出：无。
   核心逻辑：
-  - 不同继电器模块可能是低电平触发或高电平触发。
-  - 在没有单独确认模块触发极性前，高阻是最保守的 bring-up 状态。
+  - 现在要正式测试 LC 支路，继电器必须有明确的输出空闲态。
+  - 触发极性集中放在 config.h 的 RELAY_ACTIVE_LEVEL / RELAY_IDLE_LEVEL。
+  - 空闲态会同时释放 Cref 和 Lref，避免两个标准件同时并入 TEST_X。
 */
 void setRelaysIdle() {
-  pinMode(PIN_RELAY_CREF, INPUT);
-  digitalWrite(PIN_RELAY_CREF, LOW);
-  pinMode(PIN_RELAY_LREF, INPUT);
-  digitalWrite(PIN_RELAY_LREF, LOW);
+  pinMode(PIN_RELAY_CREF, OUTPUT);
+  digitalWrite(PIN_RELAY_CREF, RELAY_IDLE_LEVEL);
+  pinMode(PIN_RELAY_LREF, OUTPUT);
+  digitalWrite(PIN_RELAY_LREF, RELAY_IDLE_LEVEL);
+}
+
+/*
+  控制 Cref 继电器。
+  输入：enabled，true 吸合 Cref，false 释放 Cref。
+  输出：无。
+  核心逻辑：
+  - Cref 用于“测电感”：未知电感 + 100nF 标准电容形成 LC。
+  - 吸合 Cref 前先释放 Lref，禁止两个 LC 标准件同时接入。
+*/
+void setCrefRelay(bool enabled) {
+  pinMode(PIN_RELAY_CREF, OUTPUT);
+  pinMode(PIN_RELAY_LREF, OUTPUT);
+  if (enabled) {
+    digitalWrite(PIN_RELAY_LREF, RELAY_IDLE_LEVEL);
+    digitalWrite(PIN_RELAY_CREF, RELAY_ACTIVE_LEVEL);
+  } else {
+    digitalWrite(PIN_RELAY_CREF, RELAY_IDLE_LEVEL);
+  }
+}
+
+/*
+  控制 Lref 继电器。
+  输入：enabled，true 吸合 Lref，false 释放 Lref。
+  输出：无。
+  核心逻辑：
+  - Lref 用于“测小电容”：未知小电容 + 1mH 标准电感形成 LC。
+  - 吸合 Lref 前先释放 Cref，禁止两个 LC 标准件同时接入。
+*/
+void setLrefRelay(bool enabled) {
+  pinMode(PIN_RELAY_CREF, OUTPUT);
+  pinMode(PIN_RELAY_LREF, OUTPUT);
+  if (enabled) {
+    digitalWrite(PIN_RELAY_CREF, RELAY_IDLE_LEVEL);
+    digitalWrite(PIN_RELAY_LREF, RELAY_ACTIVE_LEVEL);
+  } else {
+    digitalWrite(PIN_RELAY_LREF, RELAY_IDLE_LEVEL);
+  }
+}
+
+/*
+  初始化 LC 频率输入脚。
+  输入：无。
+  输出：无。
+  核心逻辑：
+  - LM393 输出应上拉到 3.3V 后接 GPIO32。
+  - 这里保持普通输入，不启用内部上拉，避免影响外部比较器输出。
+*/
+void setLcFrequencyInputIdle() {
+  pinMode(PIN_LC_FREQ_INPUT, INPUT);
 }
 
 /*
@@ -149,7 +215,7 @@ void printHardwarePinMap() {
   Serial.println(F("  GPIO14 -> 1k reference to TEST_X"));
   Serial.println(F("  GPIO16 -> discharge NMOS gate, HIGH discharges TEST_X"));
   Serial.println(F("  GPIO17 -> ESR pulse through 220 ohm, currently idle high-Z"));
-  Serial.println(F("  GPIO18 -> relay Cref control, currently idle high-Z"));
-  Serial.println(F("  GPIO19 -> relay Lref control, currently idle high-Z"));
+  Serial.println(F("  GPIO18 -> relay Cref control, active level configured in config.h"));
+  Serial.println(F("  GPIO19 -> relay Lref control, active level configured in config.h"));
+  Serial.println(F("  GPIO32 -> LM393 LC frequency input"));
 }
-

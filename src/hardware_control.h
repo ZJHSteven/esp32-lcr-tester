@@ -33,6 +33,9 @@ void disableAllReferenceRanges();
 void enableReferenceRange(const RefRange &range);
 void setDischargeMos(bool enabled);
 void setEsrPulseHighZ();
+void setEsrPulseLevel(bool highLevel);
 void setRelaysIdle();
+void setCrefRelay(bool enabled);
+void setLrefRelay(bool enabled);
+void setLcFrequencyInputIdle();
 void printHardwarePinMap();
-

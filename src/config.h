@@ -42,6 +42,10 @@ constexpr uint8_t PIN_RELAY_LREF = 19;
 // GPIO32 接 LM393 整形后的 LC 方波输出，后续用 ESP32 PCNT 统计频率。
 constexpr uint8_t PIN_LC_FREQ_INPUT = 32;
 
+// 继电器模块触发极性。多数 5V 模块是低电平触发；如果实物测试发现相反，只改这里。
+constexpr bool RELAY_ACTIVE_LEVEL = LOW;
+constexpr bool RELAY_IDLE_LEVEL = !RELAY_ACTIVE_LEVEL;
+
 // =========================
 // 三、参考电阻标称值
 // =========================
@@ -134,4 +138,3 @@ constexpr uint32_t AUTO_RESISTANCE_PERIOD_MS = 1000;
 // 如果没有提供本地 WiFi 凭据，ESP32 会启动 AP 兜底，电脑/手机可连这个热点访问 192.168.4.1。
 constexpr const char *FALLBACK_AP_SSID = "ESP32-LCR-Tester";
 constexpr const char *FALLBACK_AP_PASSWORD = "12345678";
-
