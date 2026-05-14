@@ -63,6 +63,9 @@
 - Lref 直流夹位实测：新增 `u` 命令后，结果为 `off_100k_mv=3113 | on_100k_mv=3113 | on_1k_mv=3113 | off_1k_mv=3113`，状态 `not_clamping_check_relay_contact_lref_inductor_gnd_or_wrong_node`。如果 Lref 真的接成 `TEST_X -> 1mH -> GND`，吸合后用 1k 上拉也不应到 3.1V，因此下一步优先查 Lref 继电器触点、电感本体、GND 端和是否接错 NO/NC/COM。
 - 用户蜂鸣档复核：电感两端导通，电感到 GND 导通，电感到 NO2 导通，继电器吸合时 NO2 到 COM 导通，COM 到 TEST_X 导通。该证据说明静态通断链路看起来是通的，因此问题转向“固件吸合的是不是同一继电器通道、NO2 对应 IN 几、以及蜂鸣档 TEST_X 是否等于 ADC 所在 TEST_X”。
 - Lref 长窗口诊断：新版 `u` 打印继电器控制脚和强制放电对照。实测 `lref_gpio19=0 active_level=0`，说明代码确实在拉低 GPIO19；`cref_gpio18=1` 表示 Cref 路释放；`forced_discharge_1k_mv=142` 说明 ADC/TEST_X/GND 参考本身能被 GPIO16 拉低；但 `on_1k_mv=3113` 仍显示 Lref ON 时没有把 ADC 所见 TEST_X 钳到低电平。下一步最优先核对继电器模块通道映射：NO2/COM2 是否真的由 IN2/GPIO19 控制，以及蜂鸣档所量的 TEST_X 是否和 GPIO34 ADC 保护电阻后的 TEST_X 是同一点。
+- 根因修复：用户观察串口 `t` 时物理 CH2 先闭合、CH1 后闭合，而代码原本认为 `t` 先触发 Cref(GPIO18)、再触发 Lref(GPIO19)。结合 Lref 实物接在 NO2/CH2，确认逻辑映射反了。已改为 `PIN_RELAY_LREF=18`、`PIN_RELAY_CREF=19`，并更新串口引脚打印。
+- 映射修复后验证：新版 `u` 输出 `on_no_pull_mv=142 | on_100k_mv=142 | on_1k_mv=142 | off_1k_mv=3113 | forced_discharge_1k_mv=142`，状态 `ok_low_impedance_path_present`，说明 Lref 现在确实能把 TEST_X 低阻钳到 GND。
+- 映射修复后敲钟复测：新版 `g` 中 `connected` 模式已变为 `mv=142/144/142`，说明 Lref 直流低阻真实接入；`charge_then_relay` 中断捕捉到 `edges=23`，但边沿集中在约 `6766~6778us`，估算 `297kHz`，更像继电器触点弹跳或比较器毛刺，不像 1mH+100nF 理论约 15.9kHz 的 LC 振铃。当前结论：通道映射问题已修复，敲钟法还没得到可用振铃。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。
