@@ -238,3 +238,67 @@ void runLm393ThresholdDiagnostic() {
   Serial.println(previousLevel);
   Serial.println();
 }
+
+/*
+  Lref 直流夹位诊断。
+  输入：无。
+  输出：串口文本。
+  背景：
+  - 如果 Lref=1mH 的一端真实接到 TEST_X，另一端真实接到 GND，那么它在直流下近似一根低阻导线。
+  - 因此当 Lref 继电器吸合后，再用 100kΩ 或 1kΩ 从 3.3V 拉 TEST_X，TEST_X 应该仍然接近 0V。
+  - 现在敲钟实验里，GPIO17 通过 220Ω 能把 TEST_X 拉到 3113mV，这与“1mH 已经接到 TEST_X-GND”矛盾。
+  - 所以本诊断不看振荡，只看最基本的直流夹位：Lref 继电器吸合时，TEST_X 到底有没有被电感拉向 GND。
+  操作：
+  - DUT 可继续接 100nF 电容；这个测试主要看 Lref 标准电感支路。
+  - 发送命令后，会分别打印 Lref 关闭/打开时，100k 和 1k 上拉下的 TEST_X 电压。
+*/
+void runLrefDcClampDiagnostic() {
+  Serial.println();
+  Serial.println(F("=== Lref DC clamp diagnostic ==="));
+  Serial.println(F("Expected if Lref really connects TEST_X to GND: with Lref ON, 100k/1k pull-up voltage should stay near 0mV."));
+
+  setAllHardwareIdle();
+  setDischargeMos(true);
+  delay(200);
+  setDischargeMos(false);
+  delay(20);
+
+  enableReferenceRange(RANGE_100K);
+  const uint16_t lrefOff100kMv = readAdcMilliVoltsFast();
+  disableAllReferenceRanges();
+
+  setLrefRelay(true);
+  delay(150);
+  enableReferenceRange(RANGE_100K);
+  const uint16_t lrefOn100kMv = readAdcMilliVoltsFast();
+  disableAllReferenceRanges();
+
+  enableReferenceRange(RANGE_1K);
+  const uint16_t lrefOn1kMv = readAdcMilliVoltsFast();
+  disableAllReferenceRanges();
+
+  setRelaysIdle();
+  delay(80);
+  enableReferenceRange(RANGE_1K);
+  const uint16_t lrefOff1kMv = readAdcMilliVoltsFast();
+  disableAllReferenceRanges();
+
+  Serial.print(F("lref_clamp | off_100k_mv="));
+  Serial.print(lrefOff100kMv);
+  Serial.print(F(" | on_100k_mv="));
+  Serial.print(lrefOn100kMv);
+  Serial.print(F(" | on_1k_mv="));
+  Serial.print(lrefOn1kMv);
+  Serial.print(F(" | off_1k_mv="));
+  Serial.println(lrefOff1kMv);
+
+  if (lrefOn100kMv < 300 && lrefOn1kMv < 800) {
+    Serial.println(F("lref_clamp_status=ok_low_impedance_path_present"));
+  } else {
+    Serial.println(F("lref_clamp_status=not_clamping_check_relay_contact_lref_inductor_gnd_or_wrong_node"));
+  }
+
+  setAllHardwareIdle();
+  Serial.println(F("lref_clamp_done | hardware=idle"));
+  Serial.println();
+}
