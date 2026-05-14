@@ -18,7 +18,35 @@ constexpr uint32_t RINGDOWN_CAPTURE_US = 16000;
 constexpr uint32_t RINGDOWN_RELAY_CAPTURE_US = 60000;
 constexpr uint8_t RINGDOWN_MAX_EDGES = 24;
 constexpr uint8_t RINGDOWN_PRINT_EDGE_COUNT = 8;
+constexpr uint8_t RINGDOWN_ISR_MAX_EDGES = 32;
 constexpr uint16_t RINGDOWN_SAMPLE_DELAY_US = 1;
+
+/*
+  中断捕捉缓冲区。
+  背景说明：
+  - 前面的 captureLcInputEdges() 用 digitalRead() 轮询，已经足够抓 15.9kHz 级别的信号。
+  - 但为了排除“软件轮询刚好漏掉很窄边沿”的疑问，这里再加一套 GPIO 中断捕捉。
+  - volatile 表示这些变量会在中断服务函数里被异步修改，编译器不能把它们优化成普通缓存值。
+*/
+volatile uint8_t ringdownIsrEdgeCount = 0;
+volatile uint32_t ringdownIsrStartUs = 0;
+volatile uint32_t ringdownIsrEdgeTimes[RINGDOWN_ISR_MAX_EDGES] = {};
+
+/*
+  GPIO32 变化中断。
+  输入/输出：无，硬件电平变化时由 ESP32 自动调用。
+  核心逻辑：
+  - 只记录边沿发生的相对时间，不做 Serial 打印。
+  - 中断里必须极短，不能做复杂计算，否则会干扰主程序和串口。
+*/
+void IRAM_ATTR onRingdownLcInputChange() {
+  const uint8_t index = ringdownIsrEdgeCount;
+  if (index >= RINGDOWN_ISR_MAX_EDGES) {
+    return;
+  }
+  ringdownIsrEdgeTimes[index] = micros() - ringdownIsrStartUs;
+  ringdownIsrEdgeCount = index + 1;
+}
 
 struct RingdownTrial {
   const char *mode;
@@ -148,6 +176,150 @@ static float capacitanceNfFromFrequency(float frequencyHz) {
   const float omega = 2.0f * PI * frequencyHz;
   const float capacitanceFarad = 1.0f / (omega * omega * LC_LREF_HENRY);
   return capacitanceFarad * 1000000000.0f;
+}
+
+/*
+  打印中断捕捉到的 GPIO32 边沿时间。
+  输入：
+  - label：本次实验名字。
+  - frequencyHz：按边沿估出来的频率。
+  输出：串口单行摘要。
+  解释：
+  - 如果这里仍然只有 0~1 个边沿，就说明不是轮询太慢，而是 GPIO32 实际上没有振铃方波。
+*/
+static void printInterruptCaptureSummary(const char *label, float frequencyHz) {
+  const uint8_t edgeCount = ringdownIsrEdgeCount;
+  Serial.print(F("ringdown_interrupt | label="));
+  Serial.print(label);
+  Serial.print(F(" | edges="));
+  Serial.print(edgeCount);
+  Serial.print(F(" | frequency="));
+  Serial.print(frequencyHz, 2);
+  Serial.print(F("Hz | edge_times_us="));
+  if (edgeCount == 0) {
+    Serial.println(F("none"));
+    return;
+  }
+
+  const uint8_t printCount = edgeCount < RINGDOWN_PRINT_EDGE_COUNT ? edgeCount : RINGDOWN_PRINT_EDGE_COUNT;
+  for (uint8_t i = 0; i < printCount; i++) {
+    if (i > 0) {
+      Serial.print(',');
+    }
+    Serial.print(ringdownIsrEdgeTimes[i]);
+  }
+  if (edgeCount > RINGDOWN_PRINT_EDGE_COUNT) {
+    Serial.print(F(",..."));
+  }
+  Serial.println();
+}
+
+/*
+  运行“先充电，再吸合 Lref”的中断捕捉实验。
+  输入：无。
+  输出：串口摘要。
+  核心逻辑：
+  - 先把 TEST_X 放电到低电平。
+  - 断开 Lref，用 GPIO17+220Ω 把 DUT 电容充到高电平。
+  - 开启 GPIO32 CHANGE 中断。
+  - 吸合 Lref 继电器，在继电器触点闭合和后续 80ms 内记录所有 GPIO32 边沿。
+  - 如果是 100nF + 1mH 的 LC 振铃，理论周期约 63us，80ms 内应该有很多边沿；
+    如果只有一次边沿，说明只是电压跨过 LM393 阈值，不是可计频振铃。
+*/
+static void runInterruptChargeThenRelayProbe() {
+  uint32_t edgeTimesCopy[RINGDOWN_ISR_MAX_EDGES] = {};
+
+  setAllHardwareIdle();
+  delay(30);
+  setDischargeMos(true);
+  delay(80);
+  setDischargeMos(false);
+  delay(5);
+
+  const uint16_t beforeMv = readAdcMilliVoltsFast();
+  setEsrPulseLevel(true);
+  delayMicroseconds(3000);
+  const uint16_t chargedMv = readAdcMilliVoltsFast();
+  setEsrPulseHighZ();
+
+  noInterrupts();
+  ringdownIsrEdgeCount = 0;
+  ringdownIsrStartUs = micros();
+  for (uint8_t i = 0; i < RINGDOWN_ISR_MAX_EDGES; i++) {
+    ringdownIsrEdgeTimes[i] = 0;
+  }
+  interrupts();
+
+  attachInterrupt(digitalPinToInterrupt(PIN_LC_FREQ_INPUT), onRingdownLcInputChange, CHANGE);
+  setLrefRelay(true);
+  delay(80);
+  detachInterrupt(digitalPinToInterrupt(PIN_LC_FREQ_INPUT));
+
+  noInterrupts();
+  const uint8_t edgeCount = ringdownIsrEdgeCount;
+  for (uint8_t i = 0; i < edgeCount && i < RINGDOWN_ISR_MAX_EDGES; i++) {
+    edgeTimesCopy[i] = ringdownIsrEdgeTimes[i];
+  }
+  interrupts();
+
+  const float frequencyHz = estimateFrequencyFromEdges(edgeTimesCopy, edgeCount);
+  const uint16_t afterMv = readAdcMilliVoltsFast();
+
+  Serial.print(F("ringdown_interrupt_setup | before_mv="));
+  Serial.print(beforeMv);
+  Serial.print(F(" | charged_mv="));
+  Serial.print(chargedMv);
+  Serial.print(F(" | after_80ms_mv="));
+  Serial.println(afterMv);
+  printInterruptCaptureSummary("charge_then_relay", frequencyHz);
+
+  setAllHardwareIdle();
+}
+
+/*
+  打印 Lref 接入后的慢速放电曲线。
+  输入：无。
+  输出：串口多行摘要。
+  核心逻辑：
+  - 先断开 Lref，把 DUT 电容充到高电平。
+  - 再吸合 Lref，按毫秒时间点读 TEST_X 电压。
+  - 这不是为了测 LC 高频，而是为了判断 Lref 路径有没有形成“能把电容能量释放掉”的真实通路。
+*/
+static void runLrefDischargeShapeProbe() {
+  const uint16_t sampleTimesMs[] = {0, 1, 2, 5, 10, 20, 50, 100, 200};
+
+  setAllHardwareIdle();
+  delay(30);
+  setDischargeMos(true);
+  delay(80);
+  setDischargeMos(false);
+  delay(5);
+
+  const uint16_t beforeMv = readAdcMilliVoltsFast();
+  setEsrPulseLevel(true);
+  delayMicroseconds(3000);
+  const uint16_t chargedMv = readAdcMilliVoltsFast();
+  setEsrPulseHighZ();
+
+  Serial.print(F("ringdown_lref_shape_start | before_mv="));
+  Serial.print(beforeMv);
+  Serial.print(F(" | charged_mv="));
+  Serial.println(chargedMv);
+
+  const uint32_t startUs = micros();
+  setLrefRelay(true);
+  for (uint8_t i = 0; i < sizeof(sampleTimesMs) / sizeof(sampleTimesMs[0]); i++) {
+    const uint32_t targetUs = static_cast<uint32_t>(sampleTimesMs[i]) * 1000UL;
+    while (micros() - startUs < targetUs) {
+      delayMicroseconds(50);
+    }
+    Serial.print(F("ringdown_lref_shape | t_ms="));
+    Serial.print(sampleTimesMs[i]);
+    Serial.print(F(" | mv="));
+    Serial.println(readAdcMilliVoltsFast());
+  }
+
+  setAllHardwareIdle();
 }
 
 /*
@@ -325,6 +497,9 @@ MeasurementResult measureSmallCapacitorByRingdownExperiment() {
 
     delay(30);
   }
+
+  runInterruptChargeThenRelayProbe();
+  runLrefDischargeShapeProbe();
 
   MeasurementResult result = makeEmptyResult(ComponentType::SmallCapacitor, bestCapture.edgeCount >= 4 ? "ringdown_detected" : "no_ringdown_edges");
   result.frequencyHz = bestCapture.frequencyHz;
