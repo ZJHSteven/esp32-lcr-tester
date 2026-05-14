@@ -97,7 +97,16 @@ MeasurementResult measureCapacitanceWithRc100kResult(uint32_t timeoutUs) {
   Serial.print(F(" | last_mv="));
   Serial.println(currentMv);
   setAllHardwareIdle();
-  result.status = "timeout_or_no_capacitance";
+
+  // 自动识别会先用 3 秒短探测，避免开路或异常状态让用户等很久。
+  // 但大电容的正常充电本来就很慢：100uF 通过 100kΩ 充电，到 63.2% 大约需要 10 秒。
+  // 所以“3 秒没到目标电压”不能一律当失败；如果电压已经明显上升，
+  // 说明 DUT 很可能是大电容，应让自动识别重新跑一次完整 35 秒 RC 测量。
+  if (currentMv > afterDischargeMv + CAP_RC_PROBE_SLOW_RISE_MV) {
+    result.status = "slow_charge_detected";
+  } else {
+    result.status = "timeout_or_no_capacitance";
+  }
   return result;
 }
 

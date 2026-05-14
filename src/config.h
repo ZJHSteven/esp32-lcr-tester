@@ -131,6 +131,12 @@ constexpr uint32_t CAP_RC_TIMEOUT_US = 35000000UL;
 // 自动识别里的 RC 探测不能用完整 35s，否则开路/异常状态会卡太久。
 constexpr uint32_t CAP_RC_PROBE_TIMEOUT_US = 3000000UL;
 
+// 自动识别的 3 秒 RC 探测如果没有到达 63.2% 目标电压，但电压已经比放电后明显升高，
+// 就说明 TEST_X 上大概率接着一个“大电容正在慢慢充电”。
+// 例如 100uF + 100kΩ 的时间常数约 10s，3 秒时只会升到 0.8V 左右，达不到 2.085V 目标；
+// 这种情况不能直接转去 LC，否则会听到继电器吸合声，还会把大电容误判成 OPEN。
+constexpr uint16_t CAP_RC_PROBE_SLOW_RISE_MV = 300;
+
 // 自动识别接受的最小 RC 电容值。100nF~110nF 实测 RC 曲线可用，结果约 0.102uF。
 // 低于这个值时，RC 时间太短，更容易被寄生电容和采样延迟污染，应交给 LC 小电容路线。
 constexpr float CAP_RC_AUTO_MIN_VALID_UF = 0.05f;

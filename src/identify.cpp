@@ -95,6 +95,12 @@ static MeasurementResult tryReactiveComponentPaths() {
   MeasurementResult capacitor = measureCapacitanceWithRc100kResult(CAP_RC_PROBE_TIMEOUT_US);
   printMeasurementResult(capacitor);
 
+  if (strcmp(capacitor.status, "slow_charge_detected") == 0) {
+    Serial.println(F("cap_probe_slow_charge | voltage rose during short probe, running full 35s RC measurement"));
+    capacitor = measureCapacitanceWithRc100kResult();
+    printMeasurementResult(capacitor);
+  }
+
   if (isValidCapacitanceResult(capacitor)) {
     MeasurementResult esr = measureEsrTrend();
     capacitor.esrLevel = esr.esrLevel;
