@@ -40,7 +40,7 @@ static uint16_t dischargeTestNodeBeforeCapTest() {
   - 记录达到 63.2% * 3.3V 的时间。
   - C = t / R。
 */
-MeasurementResult measureCapacitanceWithRc100kResult() {
+MeasurementResult measureCapacitanceWithRc100kResult(uint32_t timeoutUs) {
   Serial.println(F("cap_rc_start | connect capacitor between TEST_X and GND"));
 
   MeasurementResult result = makeEmptyResult(ComponentType::Capacitor, "unknown");
@@ -67,7 +67,7 @@ MeasurementResult measureCapacitanceWithRc100kResult() {
   uint32_t elapsedUs = 0;
   uint16_t currentMv = 0;
 
-  while (elapsedUs < CAP_RC_TIMEOUT_US) {
+  while (elapsedUs < timeoutUs) {
     currentMv = readAdcMilliVoltsFast();
     elapsedUs = micros() - startUs;
 
@@ -100,6 +100,10 @@ MeasurementResult measureCapacitanceWithRc100kResult() {
   setAllHardwareIdle();
   result.status = "timeout_or_no_capacitance";
   return result;
+}
+
+MeasurementResult measureCapacitanceWithRc100kResult() {
+  return measureCapacitanceWithRc100kResult(CAP_RC_TIMEOUT_US);
 }
 
 void measureCapacitanceWithRc100k() {

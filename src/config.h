@@ -46,6 +46,10 @@ constexpr uint8_t PIN_LC_FREQ_INPUT = 32;
 constexpr bool RELAY_ACTIVE_LEVEL = LOW;
 constexpr bool RELAY_IDLE_LEVEL = !RELAY_ACTIVE_LEVEL;
 
+// bring-up 阶段继电器默认高阻，不长期输出“空闲电平”。
+// 原因：实测发现未确认触发极性时，持续驱动 IN1/IN2 可能让继电器误吸合并把 TEST_X 拉低。
+constexpr bool RELAY_IDLE_AS_HIGH_Z = true;
+
 // =========================
 // 三、参考电阻标称值
 // =========================
@@ -123,6 +127,9 @@ constexpr float CAP_DISCHARGED_LIMIT_MV = 150.0f;
 
 // 100kΩ 充 100uF 的时间常数约 10s；35s 超时能覆盖较大的演示电容。
 constexpr uint32_t CAP_RC_TIMEOUT_US = 35000000UL;
+
+// 自动识别里的 RC 探测不能用完整 35s，否则开路/异常状态会卡太久。
+constexpr uint32_t CAP_RC_PROBE_TIMEOUT_US = 3000000UL;
 
 // =========================
 // 六、主循环节奏

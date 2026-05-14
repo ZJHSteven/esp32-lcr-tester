@@ -145,6 +145,14 @@ void setEsrPulseLevel(bool highLevel) {
   - 空闲态会同时释放 Cref 和 Lref，避免两个标准件同时并入 TEST_X。
 */
 void setRelaysIdle() {
+  if (RELAY_IDLE_AS_HIGH_Z) {
+    pinMode(PIN_RELAY_CREF, INPUT);
+    digitalWrite(PIN_RELAY_CREF, LOW);
+    pinMode(PIN_RELAY_LREF, INPUT);
+    digitalWrite(PIN_RELAY_LREF, LOW);
+    return;
+  }
+
   pinMode(PIN_RELAY_CREF, OUTPUT);
   digitalWrite(PIN_RELAY_CREF, RELAY_IDLE_LEVEL);
   pinMode(PIN_RELAY_LREF, OUTPUT);
@@ -166,7 +174,7 @@ void setCrefRelay(bool enabled) {
     digitalWrite(PIN_RELAY_LREF, RELAY_IDLE_LEVEL);
     digitalWrite(PIN_RELAY_CREF, RELAY_ACTIVE_LEVEL);
   } else {
-    digitalWrite(PIN_RELAY_CREF, RELAY_IDLE_LEVEL);
+    setRelaysIdle();
   }
 }
 
@@ -185,7 +193,7 @@ void setLrefRelay(bool enabled) {
     digitalWrite(PIN_RELAY_CREF, RELAY_IDLE_LEVEL);
     digitalWrite(PIN_RELAY_LREF, RELAY_ACTIVE_LEVEL);
   } else {
-    digitalWrite(PIN_RELAY_LREF, RELAY_IDLE_LEVEL);
+    setRelaysIdle();
   }
 }
 

@@ -25,6 +25,20 @@ static bool isValidCapacitanceResult(const MeasurementResult &result) {
 }
 
 /*
+  开路轻探测。
+  输入：无。
+  输出：true 表示 TEST_X 像开路。
+  核心逻辑：
+  - 最终方案第 7 节明确先做 1MΩ 轻探测。
+  - 不能直接从 1k/10k 电阻档开始，否则开路和继电器误接入都可能被误判成低压异常。
+*/
+static bool isOpenByOneMegaProbe() {
+  const ResistanceResult probe = measureResistanceOnRange(RANGE_1M);
+  printResistanceResult(probe);
+  return strcmp(probe.status, "open_or_above_range") == 0;
+}
+
+/*
   执行自动识别。
   输入：无，默认 DUT 接在 TEST_X 和 GND。
   输出：MeasurementResult。
@@ -39,6 +53,12 @@ static bool isValidCapacitanceResult(const MeasurementResult &result) {
 MeasurementResult identifyComponent() {
   Serial.println(F("identify_start"));
 
+  if (isOpenByOneMegaProbe()) {
+    MeasurementResult open = makeEmptyResult(ComponentType::Open, "open_by_1m_probe");
+    recordsAdd(open);
+    return open;
+  }
+
   MeasurementResult resistor = measureResistanceAsMeasurement();
   printMeasurementResult(resistor);
 
@@ -47,7 +67,7 @@ MeasurementResult identifyComponent() {
     return resistor;
   }
 
-  MeasurementResult capacitor = measureCapacitanceWithRc100kResult();
+  MeasurementResult capacitor = measureCapacitanceWithRc100kResult(CAP_RC_PROBE_TIMEOUT_US);
   printMeasurementResult(capacitor);
 
   if (isValidCapacitanceResult(capacitor)) {
@@ -76,4 +96,3 @@ MeasurementResult identifyComponent() {
   recordsAdd(unknown);
   return unknown;
 }
-
