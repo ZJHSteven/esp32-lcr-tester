@@ -1,6 +1,7 @@
 #include "web_server.h"
 #include <WebServer.h>
 #include <WiFi.h>
+#include "display_ui.h"
 #include "identify.h"
 #include "measure_capacitor.h"
 #include "measure_esr.h"
@@ -178,15 +179,18 @@ void handleWebServer() {
 }
 
 void printWebStatus() {
+  const String mode = stationConnected ? "STA" : "AP";
+  const String ip = stationConnected ? ipToString(WiFi.localIP()) : ipToString(WiFi.softAPIP());
+
   Serial.print(F("web_status | mode="));
-  Serial.print(stationConnected ? F("STA") : F("AP"));
+  Serial.print(mode);
   Serial.print(F(" | ip="));
-  Serial.println(stationConnected ? WiFi.localIP() : WiFi.softAPIP());
+  Serial.println(ip);
   if (!stationConnected) {
     Serial.print(F("fallback_ap_ssid="));
     Serial.print(FALLBACK_AP_SSID);
     Serial.print(F(" | password="));
     Serial.println(FALLBACK_AP_PASSWORD);
   }
+  displayShowNetworkStatus(mode, ip);
 }
-

@@ -29,6 +29,7 @@
 | `y` | GPIO32 输入诊断 | 看 LM393 输出到 GPIO32 的方波有没有跳变 |
 | `z` | RC 充电波形诊断 | 看 GPIO26 + 100kΩ 是否真的形成 RC 充电曲线 |
 | `q` | 最近 5 次记录 | 查看最近几次最终测量结果 |
+| `b` | OLED 状态/刷新 | 屏幕全黑或想手动刷新最近 5 次时用 |
 | `w` | WiFi/Web 状态 | 查看 Web API 当前 IP |
 | `s` | 安全空闲 | 关闭主动支路，回到安全态 |
 
@@ -57,7 +58,30 @@ npm run dev
 
 如果串口显示 `mode=AP`，说明 ESP32 没有连上手机热点，会退回自己的热点模式；这时可先用串口 `w` 看当前 IP，再检查 `src/wifi_secrets.h` 的 SSID/密码。
 
-## 四、先看最终结论行
+## 四、OLED 显示怎么排查
+
+OLED 按最终方案走 I2C：
+
+- `SDA` 接 ESP32 `GPIO21`
+- `SCL` 接 ESP32 `GPIO22`
+- `VCC` 按模块标注接 `3.3V` 或 `5V`
+- `GND` 接 ESP32 `GND`
+
+上电时串口会打印 OLED 状态：
+
+```text
+oled=ready | address=0x3C
+```
+
+如果屏幕全黑，先发串口命令 `b`。它会打印：
+
+```text
+oled_status | ready=true | address=0x3C
+```
+
+如果看到 `oled=not_found`，说明 ESP32 没在 `0x3C/0x3D` 扫描到屏幕，优先查 `SDA/SCL/VCC/GND`、OLED 地址和供电电压。
+
+## 五、先看最终结论行
 
 最终结论行长这样：
 

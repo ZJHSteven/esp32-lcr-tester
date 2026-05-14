@@ -70,6 +70,7 @@
 - 最新再次复测：`charge_then_relay` 最终打印为 `edges=13 | frequency=133333.33Hz | C_untrusted=1.425nF | verdict=unvalidated_edges_not_lc_value`，`measurement | type=SMALL_CAPACITOR | value=0.000000 | status=ringdown_edges_unvalidated`。这确认当前敲钟法只抓到了继电器接入瞬间的毛刺/弹跳，没有拿到可用于 100nF 反推的自由振铃。
 - Web 前端推进：已从 Windows 当前 WLAN 读取到手机热点 SSID，并生成本机忽略的 `src/wifi_secrets.h` 用于 STA 联网烧录测试；该文件不提交。新增 `web/server.mjs` 与 `web/package.json`，可在电脑上 `cd web && npm run dev` 启动本地前端；`web/app.js` 已改为保存 ESP32 IP，并在每次测量按钮完成后自动刷新最近 5 次记录。验证：`node --check web/app.js`、`node --check web/server.mjs`、`pio run` 均通过，`http://127.0.0.1:3000/` 已能返回前端页面。
 - WiFi STA 实测闭环：电脑当前连接 `张家赫的iPhone` 2.4GHz WPA2 热点后，ESP32 成功以 STA 模式加入同一网络，串口 `w` 输出 `web_status | mode=STA | ip=172.20.10.11`。电脑端 HTTP 实测 `/api/status` 返回 `stationConnected=true`，`/api/measure/identify` 返回 `CAPACITOR 0.09029uF status=ok`，随后 `/api/records` 能读回该记录，说明“网页按钮等价串口命令 + 最近 5 次记录”后端闭环已通。
+- OLED 显示骨架：新增 `display_ui.h/.cpp`，按最终方案使用 GPIO21/GPIO22 I2C，自动探测 SSD1306 常见地址 `0x3C/0x3D`；启动后显示 WiFi/IP，每次 `recordsAdd()` 后刷新最近 5 次记录，串口 `b` 可打印 OLED 状态并手动刷新。`platformio.ini` 已加入 Adafruit SSD1306/GFX 依赖，`pio run` 通过，当前依赖解析为 `Adafruit SSD1306 2.5.16`、`Adafruit GFX Library 1.12.6`。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。

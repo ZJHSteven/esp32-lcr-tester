@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "config.h"
+#include "display_ui.h"
 #include "hardware_control.h"
 #include "measure_resistor.h"
 #include "serial_console.h"
@@ -27,6 +28,7 @@ void setup() {
   delay(1000);
 
   initializeHardwarePins();
+  initializeDisplayUi();
   initializeWebServer();
   printConsoleHelp();
 }

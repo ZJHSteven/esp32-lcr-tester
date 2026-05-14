@@ -1,4 +1,5 @@
 #include "records.h"
+#include "display_ui.h"
 
 /*
   文件作用：
@@ -17,6 +18,7 @@ void recordsAdd(const MeasurementResult &result) {
   if (recordCount < RECORD_CAPACITY) {
     recordCount++;
   }
+  displayShowRecords();
 }
 
 uint8_t recordsCount() {
@@ -55,4 +57,3 @@ void printRecords() {
     printMeasurementResult(recordsGetNewest(i));
   }
 }
-

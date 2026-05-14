@@ -1,4 +1,5 @@
 #include "serial_console.h"
+#include "display_ui.h"
 #include "hardware_diagnostic.h"
 #include "hardware_control.h"
 #include "identify.h"
@@ -47,6 +48,7 @@ void printConsoleHelp() {
   Serial.println(F("  v : calibrate RC open voltage, keep TEST_X empty"));
   Serial.println(F("  e : ESR trend pulse test"));
   Serial.println(F("  q : print latest 5 records"));
+  Serial.println(F("  b : refresh OLED latest records / print OLED status"));
   Serial.println(F("  w : print WiFi/Web API status"));
   Serial.println(F("  m : enable periodic auto resistor print"));
   Serial.println(F("  p : pause periodic print and set hardware idle"));
@@ -136,6 +138,9 @@ void handleSerialConsole() {
       printMeasurementResult(result);
     } else if (command == 'q' || command == 'Q') {
       printRecords();
+    } else if (command == 'b' || command == 'B') {
+      printDisplayStatus();
+      displayShowRecords();
     } else if (command == 'w' || command == 'W') {
       printWebStatus();
     } else if (command == 'm' || command == 'M') {

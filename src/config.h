@@ -46,6 +46,16 @@ constexpr uint8_t PIN_RELAY_LREF = 18;
 // GPIO32 接 LM393 整形后的 LC 方波输出，后续用 ESP32 PCNT 统计频率。
 constexpr uint8_t PIN_LC_FREQ_INPUT = 32;
 
+// OLED 使用最终方案文档中的 I2C 引脚。ESP32 DevKit 常用 GPIO21=SDA、GPIO22=SCL。
+constexpr uint8_t PIN_I2C_SDA = 21;
+constexpr uint8_t PIN_I2C_SCL = 22;
+
+// 当前计划使用 0.96 寸 I2C SSD1306 OLED，常见地址为 0x3C，少数模块是 0x3D。
+constexpr uint8_t OLED_I2C_ADDRESS_PRIMARY = 0x3C;
+constexpr uint8_t OLED_I2C_ADDRESS_SECONDARY = 0x3D;
+constexpr uint8_t OLED_WIDTH = 128;
+constexpr uint8_t OLED_HEIGHT = 64;
+
 // 继电器模块触发极性。多数 5V 模块是低电平触发；如果实物测试发现相反，只改这里。
 constexpr bool RELAY_ACTIVE_LEVEL = LOW;
 constexpr bool RELAY_IDLE_LEVEL = !RELAY_ACTIVE_LEVEL;
