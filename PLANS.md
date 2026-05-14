@@ -44,6 +44,7 @@
 - `pio run` 通过。
 - `pio run -t upload --upload-port COM8` 通过。
 - 当前 `TEST_X` 开路时，自动识别必须先尝试 RC/LC，再在都失败后返回 `OPEN`，不是只凭直流高电平提前返回。
+- 电阻阶段若返回 `OPEN`，自动识别仍必须继续尝试 RC/LC；大电容充满后直流也会像开路，不能提前结束。
 - 接入电阻时，自动识别优先输出 `RESISTOR` 和阻值。
 - 接入 10kΩ 到 `TEST_X-GND` 时，`x` 不能只凭 R1M 轻探测返回 OPEN；必须经过 R10K/R1K 强确认。
 - 接入 1μF～100μF 电容时，自动识别输出 `CAPACITOR`、RC 容值和 ESR 趋势。

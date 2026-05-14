@@ -47,6 +47,8 @@
 - LC 复测：`y` 仍为 `high_samples=0 low_samples=1000 transitions=0`，`l/k` 均为 `no_frequency`；当前 LC 问题不是公式，而是 GPIO32 没收到 LM393 方波。
 - 自动识别更新：RC 自动识别接受阈值下调到 `CAP_RC_AUTO_MIN_VALID_UF=0.05uF`，让实测可用的 100nF～110nF 电容能通过 RC 路径被识别。
 - 自动识别回归：接着当前 100nF～110nF 电容运行 `x`，输出 `cap_status=ok | elapsed_ms=9.81 | C=0.098uF`，最终 `measurement | type=CAPACITOR | value=0.098060uF`，说明电容不再被误判为 OPEN/RESISTOR。
+- 100uF 电容新暴露问题：`x` 在电阻阶段返回 `OPEN open_or_above_range` 后提前结束，未继续走 RC；已修复为电阻阶段 OPEN 时继续尝试 RC/LC，只有都失败后才最终 OPEN。
+- ESR 趋势修复：原实现把放电后基线 `142mV` 当成脉冲峰值，容易把底噪误计入 ESR；已改为 `peakMv - startMv` 的相对跳变。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。

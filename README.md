@@ -49,7 +49,7 @@ measurement | type=RESISTOR | value=10420.791992ohm | status=ok | frequency=0.00
 | `status` | 本次结果状态 | `ok` 表示可信；其他状态表示边界、失败或只做趋势 |
 | `frequency` | LC 振荡频率 | 只对 `l`、`k` 或自动识别里的 LC 阶段有意义 |
 | `esr` | ESR 趋势 | `LOW/MID/HIGH/UNKNOWN`，只表示趋势 |
-| `esr_pulse` | ESR 脉冲读到的跳变电压 | 只辅助观察，不要直接当 ESR 欧姆值 |
+| `esr_pulse` | ESR 脉冲相对放电后基线的跳变电压 | 只辅助观察，不要直接当 ESR 欧姆值 |
 
 例子：
 
@@ -205,7 +205,7 @@ measurement | type=CAPACITOR | value=0.000000 | status=trend_only | esr=LOW | es
 读法：
 
 - `esr=LOW/MID/HIGH` 是趋势，不是精密欧姆数。
-- `esr_pulse` 是短脉冲期间 ADC 看到的跳变电压，只用于调阈值和观察趋势。
+- `esr_pulse` 是短脉冲峰值减去放电后基线的相对跳变电压，只用于调阈值和观察趋势。
 
 ## 八、最快排错表
 

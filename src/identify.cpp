@@ -153,9 +153,22 @@ MeasurementResult identifyComponent() {
   MeasurementResult resistor = measureResistanceAsMeasurement();
   printMeasurementResult(resistor);
 
-  if (resistor.type == ComponentType::Resistor || resistor.type == ComponentType::Open) {
+  if (resistor.type == ComponentType::Resistor) {
     recordsAdd(resistor);
     return resistor;
+  }
+
+  if (resistor.type == ComponentType::Open) {
+    Serial.println(F("resistor_stage_open | keep testing RC/LC before final OPEN"));
+    MeasurementResult reactive = tryReactiveComponentPaths();
+    if (reactive.type == ComponentType::Capacitor || reactive.type == ComponentType::Inductor || reactive.type == ComponentType::SmallCapacitor) {
+      recordsAdd(reactive);
+      return reactive;
+    }
+
+    MeasurementResult open = makeEmptyResult(ComponentType::Open, "open_after_resistor_rc_lc_checks");
+    recordsAdd(open);
+    return open;
   }
 
   MeasurementResult reactive = tryReactiveComponentPaths();

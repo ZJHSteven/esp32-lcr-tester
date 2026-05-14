@@ -49,7 +49,7 @@ MeasurementResult measureEsrTrend() {
     return result;
   }
 
-  uint16_t peakMv = 0;
+  uint16_t peakMv = startMv;
   setEsrPulseLevel(true);
   const uint32_t startUs = micros();
   while (micros() - startUs < ESR_PULSE_US) {
@@ -60,12 +60,13 @@ MeasurementResult measureEsrTrend() {
   }
   setEsrPulseHighZ();
 
-  result.esrPulseMilliVolts = peakMv;
+  const uint16_t deltaMv = peakMv > startMv ? peakMv - startMv : 0;
+  result.esrPulseMilliVolts = deltaMv;
   result.status = "trend_only";
 
-  if (peakMv < ESR_LOW_LIMIT_MV) {
+  if (deltaMv < ESR_LOW_LIMIT_MV) {
     result.esrLevel = EsrLevel::Low;
-  } else if (peakMv < ESR_HIGH_LIMIT_MV) {
+  } else if (deltaMv < ESR_HIGH_LIMIT_MV) {
     result.esrLevel = EsrLevel::Mid;
   } else {
     result.esrLevel = EsrLevel::High;
@@ -74,4 +75,3 @@ MeasurementResult measureEsrTrend() {
   setAllHardwareIdle();
   return result;
 }
-
