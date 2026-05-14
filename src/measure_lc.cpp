@@ -28,6 +28,15 @@ struct PhaseSweepResult {
   const char *status;
 };
 
+struct PhaseGpioLevelSummary {
+  uint16_t refHigh;
+  uint16_t refLow;
+  uint16_t refTransitions;
+  uint16_t senseHigh;
+  uint16_t senseLow;
+  uint16_t senseTransitions;
+};
+
 constexpr float INDUCTOR_SWEEP_HZ[] = {
   5000.0f,
   7000.0f,
@@ -65,6 +74,78 @@ constexpr float OPEN_BRINGUP_HZ[] = {
   50000.0f,
   100000.0f,
 };
+
+/*
+  用普通 digitalRead 轮询 REF/SENSE 两路数字输入。
+  输入：无。
+  输出：PhaseGpioLevelSummary。
+  背景：
+  - MCPWM Capture 是最终相位测量方案，但 bring-up 时如果 MCPWM 显示 0 个边沿，
+    我们必须先判断是“硬件真的没有方波”，还是“捕获外设配置没吃到 GPIO”。
+  - 这个轮询诊断不追求高精度，只看高/低样本和跳变数。哪怕频率很高，只要方波存在，
+    采样窗口里通常也会看到高低样本混合或跳变。
+*/
+static PhaseGpioLevelSummary samplePhaseGpioLevels() {
+  PhaseGpioLevelSummary summary = {};
+  int previousRef = digitalRead(PIN_PHASE_REF_CAPTURE);
+  int previousSense = digitalRead(PIN_PHASE_SENSE_CAPTURE);
+
+  for (uint16_t i = 0; i < 4000; i++) {
+    const int ref = digitalRead(PIN_PHASE_REF_CAPTURE);
+    const int sense = digitalRead(PIN_PHASE_SENSE_CAPTURE);
+
+    if (ref == HIGH) {
+      summary.refHigh++;
+    } else {
+      summary.refLow++;
+    }
+    if (sense == HIGH) {
+      summary.senseHigh++;
+    } else {
+      summary.senseLow++;
+    }
+
+    if (ref != previousRef) {
+      summary.refTransitions++;
+      previousRef = ref;
+    }
+    if (sense != previousSense) {
+      summary.senseTransitions++;
+      previousSense = sense;
+    }
+
+    delayMicroseconds(5);
+  }
+
+  return summary;
+}
+
+/*
+  打印 REF/SENSE 普通 GPIO 轮询诊断。
+  输入：
+  - label：当前测试标签。
+  - frequencyHz：AD9833 设定频率。
+  - summary：轮询统计结果。
+  输出：串口单行日志。
+*/
+static void printPhaseGpioLevelSummary(const char *label, float frequencyHz, const PhaseGpioLevelSummary &summary) {
+  Serial.print(F("phase_gpio_diag | label="));
+  Serial.print(label);
+  Serial.print(F(" | set_f="));
+  Serial.print(frequencyHz, 2);
+  Serial.print(F("Hz | ref_high="));
+  Serial.print(summary.refHigh);
+  Serial.print(F(" | ref_low="));
+  Serial.print(summary.refLow);
+  Serial.print(F(" | ref_transitions="));
+  Serial.print(summary.refTransitions);
+  Serial.print(F(" | sense_high="));
+  Serial.print(summary.senseHigh);
+  Serial.print(F(" | sense_low="));
+  Serial.print(summary.senseLow);
+  Serial.print(F(" | sense_transitions="));
+  Serial.println(summary.senseTransitions);
+}
 
 /*
   兼容旧接口：读取 REF_CAPTURE 的频率。
@@ -112,6 +193,8 @@ void printFrequencyResult(const FrequencyResult &result) {
 static PhaseCaptureSample runOnePhasePoint(const char *label, float frequencyHz) {
   ad9833SetSineFrequency(frequencyHz);
   delay(PHASE_SETTLE_MS);
+  const PhaseGpioLevelSummary levels = samplePhaseGpioLevels();
+  printPhaseGpioLevelSummary(label, frequencyHz, levels);
   const PhaseCaptureSample sample = samplePhaseAtFrequency(frequencyHz, PHASE_SAMPLE_WINDOW_MS);
   printPhaseCaptureSample(label, sample);
   return sample;
