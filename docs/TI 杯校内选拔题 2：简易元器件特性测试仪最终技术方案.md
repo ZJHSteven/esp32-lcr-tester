@@ -135,7 +135,7 @@ ADC 固定接 TEST_X。
 LC 标准元件接入靠继电器自动切换，不靠手动跳线。
 扫频测量时，AD9833 通过“可断开的”Rdrive 注入 TEST_X，REF 与 SENSE 两路经 74HC14 整形成 3.3V 方波后进入 ESP32 MCPWM Capture。
 
-重要修正：AD9833 的 PGA_OUT 不能通过 10kΩ 永久直连 TEST_X。实测显示，即使 AD9833 进入 RESET，PGA_OUT/Rdrive 仍会在直流上加载 TEST_X，导致开路自检从原来的高电平变成约 2.0V～2.7V，破坏电阻、RC 电容和 ESR 的基准。因此 Rdrive 必须由继电器、模拟开关或可拔跳线只在 LC 扫频模式接入；非 LC 测量时必须真正断开，而不是只靠软件关闭 AD9833。
+重要修正：AD9833 的 PGA_OUT 不能通过 10kΩ 永久直连 TEST_X，SENSE 的交流耦合电容也不能永久挂在 TEST_X 上。实测显示，即使 AD9833 进入 RESET，PGA_OUT/Rdrive 仍会在直流上加载 TEST_X，导致开路自检从原来的高电平变成约 2.0V～2.7V，破坏电阻、RC 电容和 ESR 的基准；同时 `TEST_X -> 100nF -> SENSE_IN -> 100k/100k 偏置` 会被 RC 充电法当成一颗真实电容。当前面包板空接可测到约 0.197μF，接入 100nF DUT 后整体再抬高约 100nF，这正是板载耦合电容被计入的特征。因此 Rdrive 和 SENSE 耦合支路都必须由继电器、模拟开关或可拔跳线只在 LC 扫频模式接入；非 LC 测量时必须真正断开，而不是只靠软件关闭 AD9833。
 
 ---
 
@@ -617,7 +617,7 @@ AD9833 PGA_OUT ── 100nF ── REF_IN ── 74HC14 A ── GPIO32 REF_CAPT
                            └── 100kΩ ── GND
 
 SENSE 整形：
-TEST_X ───────── 100nF ── SENSE_IN ── 74HC14 B ── GPIO35 SENSE_CAPTURE
+TEST_X ── LC相位采样开关 ── 100nF ── SENSE_IN ── 74HC14 B ── GPIO35 SENSE_CAPTURE
                            │
                            ├── 100kΩ ── 3.3V
                            └── 100kΩ ── GND
@@ -635,7 +635,7 @@ AD9833 GND ─── GND
 AD9833 PGA_OUT 优先作为扫频激励和 REF 来源；扫频激励到 TEST_X 的 Rdrive 必须可断开
 ```
 
-74HC14 的输入不能低于 GND，也不能高于 VCC，所以 REF 与 SENSE 都必须先做 AC 耦合和 1.65V 中点偏置。74HC14 用 3.3V 供电，输出再送 ESP32，避免 5V 逻辑伤到 GPIO。
+74HC14 的输入不能低于 GND，也不能高于 VCC，所以 REF 与 SENSE 都必须先做 AC 耦合和 1.65V 中点偏置。74HC14 用 3.3V 供电，输出再送 ESP32，避免 5V 逻辑伤到 GPIO。注意 SENSE 耦合电容在 RC 法看来就是一颗接在 TEST_X 上的真实电容，所以它必须被 LC 相位采样开关隔离。
 
 ---
 

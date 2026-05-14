@@ -18,7 +18,7 @@
 - 大电容：GPIO16 放电 MOS + GPIO26/100kΩ RC 充电。
 - 电感：AD9833 通过 Rdrive 注入 TEST_X，GPIO18 吸合 Cref 继电器，74HC14 输出 REF/SENSE，ESP32 MCPWM Capture 找相位谐振点。
 - 小电容：AD9833 通过 Rdrive 注入 TEST_X，GPIO19 吸合 Lref 继电器，74HC14 输出 REF/SENSE，ESP32 MCPWM Capture 找相位谐振点。
-- 新增硬件修正：AD9833 的 Rdrive 注入支路必须可断开，不能永久 10kΩ 直连 TEST_X；实测它会把开路自检拉低并污染电阻/RC/ESR。
+- 新增硬件修正：AD9833 的 Rdrive 注入支路和 SENSE 交流耦合支路都必须可断开；实测 Rdrive 会把开路自检拉低，SENSE/REF 耦合电容会让空接 RC 测出约 0.197μF。
 - ESR 趋势：GPIO17 通过 220Ω 脉冲，ADC 抓初始跳变，输出 LOW/MID/HIGH 趋势。
 - 最近 5 次记录：固件内存环形缓冲，Web/串口都可查看。
 - Web 调试：ESP32 提供 HTTP JSON API；电脑端前端页面填写 ESP32 IP 后直接访问。
@@ -51,7 +51,7 @@
 - [x] 上传到 COM8。
 - [x] 串口回归测试：开路自检与开路自动识别通过。
 - [ ] 硬件重构：按新版 AD9833 + 74HC14 + MCPWM Capture 相位法绘制新原理图，并替换旧 LC 自激/PCNT 硬件路径。
-- [ ] 硬件修正：给 AD9833 PGA_OUT -> Rdrive -> TEST_X 增加 LC 激励接入开关（优先用剩余继电器通道，或临时拔线/跳线验证），非 LC 测量时必须断开。
+- [ ] 硬件修正：给 AD9833 PGA_OUT -> Rdrive -> TEST_X 增加 LC 激励接入开关，并给 TEST_X -> 100nF -> SENSE_IN 增加 LC 相位采样开关；非 LC 测量时两条支路都必须断开。
 - [ ] 固件重构：新增 AD9833 软件 SPI、MCPWM Capture 双通道相位捕获、相位校准和扫频找谐振点模块。
 - [ ] 串口回归测试：电阻、电容、AD9833 相位链路、ESR 空载边界需要接入对应实物继续测。
 - [ ] HTTP API 回归测试：创建本地 `src/wifi_secrets.h` 让 ESP32 加入手机热点/同一子网，串口 `w` 获取 STA IP 后由前端和脚本访问。

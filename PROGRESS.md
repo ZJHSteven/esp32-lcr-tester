@@ -3,8 +3,8 @@
 ## 当前结论（必须最新）
 - 现状：正式技术方案已升级为 AD9833 扫频相位法：电感/小电容不再以旧 LC 自激/PCNT 作为主线，而是由 AD9833 主动扫频、74HC14 双通道整形、ESP32 MCPWM Capture 双通道捕获 REF/SENSE 相位差并寻找谐振点。旧原理图图片已从时间戳截图改名为 `docs/旧原理图.png`，等待后续放入新版原理图。
 - 已完成：GPIO34 ADC、电阻分压主干、GPIO16 放电 MOS 基础控制、GPIO17 ESR 脉冲安全态、GPIO18/19 继电器安全态、Web/OLED 记录显示、AD9833 控制骨架、MCPWM Capture 双通道相位捕获骨架、串口 `f` 开路相位链路诊断。
-- 正在做：AD9833 + 74HC14 新 LC 链路 bring-up。当前 `f` 实测 REF/SENSE 都无跳变，且 AD9833 通过 10kΩ 直连 TEST_X 会污染开路自检。
-- 下一步：硬件先给 AD9833 PGA_OUT -> Rdrive -> TEST_X 增加可断开的 LC 激励接入开关；同时用万用表/示波器/逻辑笔确认 AD9833 PGA_OUT 与 74HC14 REF_IN/SENSE_IN 是否有足够幅度跨过阈值。
+- 正在做：AD9833 + 74HC14 新 LC 链路 bring-up。当前 `f` 实测 REF/SENSE 都无跳变；AD9833 通过 10kΩ 直连 TEST_X 会污染开路自检，SENSE/REF 耦合电容会让 RC 空接测出约 0.197μF。
+- 下一步：硬件先给 AD9833 PGA_OUT -> Rdrive -> TEST_X 增加可断开的 LC 激励接入开关，并给 TEST_X -> 100nF -> SENSE_IN 增加 LC 相位采样开关；同时用万用表/示波器/逻辑笔确认 AD9833 PGA_OUT 与 74HC14 REF_IN/SENSE_IN 是否有足够幅度跨过阈值。
 
 ## 关键决策与理由（防止“吃书”）
 - 决策A：第一天只做电阻分压，不接 OLED、不做自动档位。（原因：先验证最核心的 ADC + 参考电阻测量链路。）
@@ -24,6 +24,7 @@
 - 决策O：电感/小电容主方案改为 AD9833 扫频相位法，不再优先使用 RMT 或 PCNT。（原因：相位法要比较 REF 与 SENSE 两路边沿时间差，MCPWM Capture 双通道能用同一个 capture timer 给两路 GPIO 锁存时间戳；RMT 更适合单路脉宽/周期，PCNT 只数脉冲不给相位时间戳。）
 - 决策P：LM393 不作为高频相位主链路，74HC14 作为第一版整形器件。（原因：LM393 传播延迟量级对 500kHz 相位测量太大；74HC14 两路同片同级整形更容易做固定延迟校准。）
 - 决策Q：AD9833 注入支路必须可断开，不能永久 10kΩ 直连 TEST_X。（原因：2026-05-15 实测 `o` 开路自检被 AD9833/PGA 直流路径拉低到约 2.0V～2.7V，RESET 也不能真正高阻，软件无法补偿这个未知低阻源。）
+- 决策R：SENSE 相位采样耦合电容也必须可断开，不能永久接在 TEST_X 上。（原因：2026-05-15 用户实测空接能测到约 0.197μF，外接 100nF 后整体约再增加 100nF；这说明 RC 法正在测“板载耦合电容 + DUT”，不是单纯软件零点偏移。）
 
 ## 最新实测记录
 - 串口设备：`COM8`，识别为 CH340 USB-SERIAL。
@@ -82,6 +83,7 @@
 - LC 相位 bring-up 固件：新增 `src/ad9833_driver.*`、`src/phase_capture.*`，串口 `f` 会扫 PGA 档位和 1k/5k/10k/50k/100kHz 开路相位点。实测结果为 GPIO32/35 均 `high=4000 low=0 transitions=0`，MCPWM `ref_events=0 sense_events=0`，说明当前不是相位算法问题，而是 74HC14 输出没有翻转。
 - AD9833 SPI 排除：先用软件 SPI，后改为 Arduino 硬件 SPI、自定义 `SCLK=GPIO5/MOSI=GPIO23/FSYNC=GPIO13`、SPI_MODE2，结果仍完全无跳变；PGA raw `0/32/68/128/255` 均无变化。
 - 新硬件问题：AD9833/PGA 经 10kΩ 直连 TEST_X 后，即使固件把 AD9833 置 RESET，开路自检也变成 `R1M≈2075mV`、`R100K≈2188mV`、`R10K≈2697mV`，不是原来的全高电平开路。这说明 AD9833 注入支路必须有硬件断开能力。
+- 新硬件问题补充：用户继续实测发现 TEST_X 空接时 RC 电容可读到约 `0.197μF`，再并入 `100nF` 外部电容时结果整体约增加 `100nF`。这符合 `SENSE 100nF 耦合电容` 加上经 AD9833/Rdrive/REF 前端耦合进来的板载电容被 RC 法计入的现象。结论：LC 相位前端不能常挂 TEST_X，必须只在 LC 模式接入。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。
