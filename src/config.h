@@ -39,6 +39,9 @@ constexpr uint8_t PIN_ESR_PULSE = 17;
 constexpr uint8_t PIN_RELAY_CREF = 18;
 constexpr uint8_t PIN_RELAY_LREF = 19;
 
+// GPIO32 接 LM393 整形后的 LC 方波输出，后续用 ESP32 PCNT 统计频率。
+constexpr uint8_t PIN_LC_FREQ_INPUT = 32;
+
 // =========================
 // 三、参考电阻标称值
 // =========================
@@ -48,6 +51,29 @@ constexpr float R_1M_OHM = 1000000.0f;
 constexpr float R_100K_OHM = 100000.0f;
 constexpr float R_10K_OHM = 10000.0f;
 constexpr float R_1K_OHM = 1000.0f;
+
+// =========================
+// 三点五、LC 标准件与 ESR 参数
+// =========================
+
+// 测电感时，继电器把 100nF 标准电容 Cref 接到 TEST_X。
+constexpr float LC_CREF_FARAD = 100e-9f;
+
+// 测小电容时，继电器把 1mH 标准电感 Lref 接到 TEST_X。
+constexpr float LC_LREF_HENRY = 1e-3f;
+
+// LC 计频窗口。200ms 是一个折中：足够快，也能在 5kHz~159kHz 范围给出较稳定计数。
+constexpr uint16_t LC_GATE_TIME_MS = 200;
+
+// 低于这个频率视为没有稳定振荡，避免把噪声当成电感/小电容。
+constexpr float LC_MIN_VALID_FREQUENCY_HZ = 100.0f;
+
+// ESR 趋势脉冲宽度。太长会把电容充起来，太短 ESP32 ADC 抓不到明显变化。
+constexpr uint16_t ESR_PULSE_US = 250;
+
+// ESR 趋势分级阈值，单位 mV。第一版是趋势显示，后续要用已知 ESR 样品校准。
+constexpr uint16_t ESR_LOW_LIMIT_MV = 80;
+constexpr uint16_t ESR_HIGH_LIMIT_MV = 220;
 
 // =========================
 // 四、ADC 与测量阈值
@@ -100,4 +126,12 @@ constexpr uint32_t CAP_RC_TIMEOUT_US = 35000000UL;
 
 // 自动打印电阻测量的间隔。bring-up 阶段 1 秒一次，便于插拔元件观察变化。
 constexpr uint32_t AUTO_RESISTANCE_PERIOD_MS = 1000;
+
+// =========================
+// 七、Web 调试配置
+// =========================
+
+// 如果没有提供本地 WiFi 凭据，ESP32 会启动 AP 兜底，电脑/手机可连这个热点访问 192.168.4.1。
+constexpr const char *FALLBACK_AP_SSID = "ESP32-LCR-Tester";
+constexpr const char *FALLBACK_AP_PASSWORD = "12345678";
 
