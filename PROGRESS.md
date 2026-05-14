@@ -32,6 +32,8 @@
 - 当前验证：`pio run` 通过，上传 COM8 通过；TEST_X 开路时 `o` 四档高电平，`x` 自动识别为 `OPEN`。
 - 重要修复：继电器默认不能持续输出空闲电平；实测会把 TEST_X 拉到约 142mV，已恢复为默认高阻，只在 LC 命令期间主动吸合。
 - 当前新异常：10kΩ 接到 X 端后，`x` 打印 `R1M raw=3961 mv_cal=3044mV status=open_or_above_range` 并返回 `OPEN | open_by_1m_probe`；理论上 1M 参考 + 10kΩ 到 GND 应接近 33mV，所以优先排查 GPIO25/1M 支路是否接到 TEST_X、10kΩ 是否真接 `TEST_X-GND`、GND 是否共地。
+- 本轮软件修复：`x` 不再只凭 1MΩ 轻探测直接返回 OPEN；会继续用 R10K/R1K 强确认。新增串口 `d` 命令，可在已知 DUT 接入时打印 R1M/R100K/R10K/R1K 四档诊断。
+- 本轮验证状态：`pio run` 已通过；上传 COM8 当前失败，PlatformIO/esptool 报 `Could not open COM8`，随后 pyserial 打开 COM8 报 `PermissionError(13, 拒绝访问)`，判断端口被其他程序占用或串口监视器未关闭，需释放串口后再上传并实测 `d`/`x`。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。
