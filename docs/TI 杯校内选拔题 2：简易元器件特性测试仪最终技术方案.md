@@ -14,7 +14,7 @@
 
 最终方案名称：
 
-**ESP32 混合式自动 R/C/L/ESR 趋势测试仪**
+**ESP32 + AD9833 扫频相位式自动 R/C/L/ESR 趋势测试仪**
 
 核心结构：
 
@@ -25,7 +25,9 @@ ESP32 主控
 + 两端测试夹具
 + 电阻分压测量
 + 电容 RC 充电测量
-+ 电感/小电容 LC 振荡测频
++ 电感/小电容 AD9833 扫频相位测谐振
++ 74HC14 双通道整形
++ ESP32 MCPWM Capture 双通道相位捕获
 + ESR 脉冲趋势检测
 + 最近 5 次测量记录
 + 可选 Web 调试界面
@@ -39,9 +41,11 @@ ESP32 主控
 3. ADC 固定监测 TEST_X，不来回切换 ADC。
 4. 慢速电压测量用 GPIO + 精密参考电阻。
 5. 电容测量前用 MOS 管放电清零。
-6. 电感和小电容用 LC 振荡 + 比较器整形 + ESP32 计频。
-7. ESR 只做趋势显示，不承诺精密 ESR 表级别精度。
-8. 不使用成品 LCR 模块，所有识别和计算在 ESP32 本地完成。
+6. 电感和小电容不再依赖被动 LC 自激振荡，改用 AD9833 主动扫频。
+7. 谐振点用 REF/SENSE 两路相位差寻找，捕获外设优先使用 MCPWM Capture。
+8. 旧 LC 自激/PCNT 方案只作为历史备选和排障对照保存。
+9. ESR 只做趋势显示，不承诺精密 ESR 表级别精度。
+10. 不使用成品 LCR 模块，所有识别和计算在 ESP32 本地完成。
 ```
 
 ---
@@ -50,13 +54,13 @@ ESP32 主控
 
 | 赛题要求                   | 本方案实现方式                                         | 覆盖情况 |
 | -------------------------- | ------------------------------------------------------ | -------- |
-| 自动识别 R/C/L             | MCU 本地状态机，依次进行直流探测、RC 曲线、LC 振荡判断 | 覆盖     |
+| 自动识别 R/C/L             | MCU 本地状态机，依次进行直流探测、RC 曲线、扫频相位判断 | 覆盖     |
 | 电阻 1kΩ～10kΩ ±10%        | 分压法，10kΩ/100kΩ 参考档                              | 覆盖     |
 | 电阻扩展 100Ω～10kΩ ±5%    | 增加 1kΩ 档，校准补偿                                  | 冲发挥   |
 | 电容 1μF～10μF ±20%        | RC 充电时间法                                          | 覆盖     |
-| 电容扩展 100pF～100μF ±10% | 大电容走 RC，小电容走 LC 振荡                          | 冲发挥   |
+| 电容扩展 100pF～100μF ±10% | 大电容走 RC，小电容走 AD9833 扫频相位法                | 冲发挥   |
 | ESR 趋势                   | 220Ω 脉冲法，显示低/中/高趋势                          | 冲发挥   |
-| 电感 10μH～10mH ±5%        | 标准电容 + LC 振荡测频                                 | 冲发挥   |
+| 电感 10μH～10mH ±5%        | 标准电容 + AD9833 扫频找 LC 谐振点                     | 冲发挥   |
 | 显示测量结果               | OLED 显示类型、数值、单位、状态                        | 覆盖     |
 | 最近 5 次记录              | ESP32 内存环形缓冲 + 按键回放                          | 覆盖     |
 | MCU 本地识别               | 全部算法在 ESP32 内运行                                | 覆盖     |
@@ -67,19 +71,19 @@ ESP32 主控
 
 题目说明允许电容、电感参考振荡法或阻抗分析法。阻抗分析法理论上更像真正 LCR 表：给被测件加交流激励，测电压、电流和相位，再计算阻抗。专业 LCR 表通常也是根据被测件上的电压、电流以及二者相位关系来推算阻抗参数。
 
-但本项目周期只有约 6 天，主控固定为 ESP32 + Arduino。统一阻抗分析需要稳定交流源、同步采样、电流采样、相位计算和复杂校准，硬件与调试风险高。ESP32 自带 ADC 是 12 位 SAR ADC，ADC2 还会和 Wi-Fi 驱动共享资源，且 ADC 精度需要校准；这对高精度相位/阻抗测量不是最稳路线。([Espressif Systems][1])
+但本项目周期只有约 6 天，主控固定为 ESP32 + Arduino。完整阻抗分析需要稳定交流源、电流采样、幅值标定、相位标定和复杂误差模型，硬件与调试风险高。ESP32 自带 ADC 是 12 位 SAR ADC，ADC2 还会和 Wi-Fi 驱动共享资源，且 ADC 精度需要校准；这对高精度幅值/阻抗测量不是最稳路线。([Espressif Systems][1])
 
 所以最终选择**混合测量法**：
 
 ```text
 电阻：分压法
 大电容：RC 充电时间法
-电感：LC 振荡测频法
-小电容：LC 振荡测频法
+电感：AD9833 扫频 + 并联 LC 相位过零/最小点
+小电容：AD9833 扫频 + 并联 LC 相位过零/最小点
 ESR：串联小电阻脉冲趋势法
 ```
 
-这个方案更容易落地，也更容易在报告和答辩中解释误差来源。
+这个方案不是完整阻抗分析仪，因为它暂时不尝试同时精确求出复阻抗的实部、虚部和损耗角；它只把相位信息用于**定位 LC 谐振频率**。这样既保留了 AD9833 主动激励的稳定性，又避免了“被动 LC 自激振荡不起振”的硬件风险。
 
 ---
 
@@ -100,9 +104,11 @@ ESR：串联小电阻脉冲趋势法
                            │
 ESP32                      ├── ADC1 / 可选 ADS1115
                            │
-                           ├── PCNT 频率计数输入
+                           ├── MCPWM Capture 相位捕获输入
                            │
-                           └── GPIO 控制测量支路
+                           ├── 软件 SPI 控制 AD9833
+                           │
+                           └── GPIO 控制慢速测量支路
 
 GPIO_R1M   ── 1MΩ   ─┐
 GPIO_R100K ── 100kΩ ─┤
@@ -121,12 +127,13 @@ GPIO_R1K   ── 1kΩ   ─┤
 TEST_X ── 1k保护电阻 ── ESP32 ADC1
 TEST_X ── NMOS ── GND        放电支路
 TEST_X ── ESR 脉冲支路       ESR 趋势
-TEST_X ── LC 振荡支路        电感/小电容
+TEST_X ── AD9833扫频LC支路   电感/小电容
 ```
 
 ADC 固定接 TEST_X。
 参考电阻支路靠 GPIO 输出高电平或高阻态切换。
 LC 标准元件接入靠继电器自动切换，不靠手动跳线。
+扫频测量时，AD9833 通过 Rdrive 注入 TEST_X，REF 与 SENSE 两路经 74HC14 整形成 3.3V 方波后进入 ESP32 MCPWM Capture。
 
 ---
 
@@ -212,68 +219,93 @@ GPIO_HIGH ── Rcharge ── TEST_X ── Cx ── GND
 
 ```text
 1μF～100μF：RC 法很适合
-100pF～100nF：RC 时间太短，受寄生电容影响大，改用 LC 振荡法
+100pF～100nF：RC 时间太短，受寄生电容影响大，改用 AD9833 扫频相位法
 ```
 
 ---
 
-### 6.3 电感测量：LC 振荡测频法
+### 6.3 电感测量：AD9833 扫频相位法
 
 接法：
 
 ```text
-DUT = 未知电感 Lx
-继电器接入标准电容 Cref
-Lx + Cref 形成 LC 振荡
-比较器整形成方波
-ESP32 PCNT 计频
+AD9833 PGA_OUT ── Rdrive 10kΩ ── TEST_X
+TEST_X ── 未知电感 Lx ── GND
+TEST_X ── 继电器 RY_CREF ── Cref 100nF ── GND
+
+PGA_OUT ── AC耦合/偏置 ── 74HC14 A ── REF_CAPTURE
+TEST_X  ── AC耦合/偏置 ── 74HC14 B ── SENSE_CAPTURE
 ```
+
+这一路不再要求 Lx + Cref 自己起振。AD9833 主动输出一系列正弦频率，通过 Rdrive 注入并联 LC 槽路。扫频时，TEST_X 相对 PGA_OUT 的相位会在谐振附近发生穿越、突变或局部最小；软件找到该频点后再代入 LC 谐振公式。
 
 公式：
 
 ```text
-f = 1 / (2π√(LC))
+f0 = 1 / (2π√(LC))
 
-已知 Cref，测得 f：
+已知 Cref，测得谐振频率 f0：
 
-Lx = 1 / ((2πf)^2 × Cref)
+Lx = 1 / ((2πf0)^2 × Cref)
 ```
 
 推荐标准电容：
 
 ```text
-Cref = 100nF，优先 1% 薄膜电容或稳定性较好的电容
+Cref = 100nF，优先 1% 薄膜电容或稳定性较好的电容。
+Rdrive 先取 10kΩ，后续可试 4.7kΩ、22kΩ，目标是在不过度加载 AD9833 的前提下让 TEST_X 相位变化足够明显。
 ```
 
-如果 L = 10μH～10mH，Cref = 100nF，理论频率大约从 159kHz 到 5kHz，ESP32 的 PCNT 脉冲计数外设可以统计输入信号边沿，适合做频率测量。([Espressif Systems][2])
+如果 L = 10μH～10mH，Cref = 100nF，理论谐振频率大约从 159kHz 到 5kHz。AD9833 官方资料说明它是低功耗可编程波形发生器，可输出正弦/三角/方波，频率寄存器为 28 位，最高输出频率能力覆盖本项目需要的几百 kHz 扫频范围。([Analog Devices][7])
 
 ---
 
-### 6.4 小电容测量：LC 振荡测频法
+### 6.4 小电容测量：AD9833 扫频相位法
 
 接法：
 
 ```text
-DUT = 未知小电容 Cx
-继电器接入标准电感 Lref
-Lref + Cx 形成 LC 振荡
-比较器整形成方波
-ESP32 PCNT 计频
+AD9833 PGA_OUT ── Rdrive 10kΩ ── TEST_X
+TEST_X ── 未知小电容 Cx ── GND
+TEST_X ── 继电器 RY_LREF ── Lref 1mH ── GND
+
+PGA_OUT ── AC耦合/偏置 ── 74HC14 A ── REF_CAPTURE
+TEST_X  ── AC耦合/偏置 ── 74HC14 B ── SENSE_CAPTURE
 ```
 
 公式：
 
 ```text
-Cx = 1 / ((2πf)^2 × Lref)
+Cx = 1 / ((2πf0)^2 × Lref)
 ```
 
 推荐标准电感：
 
 ```text
-Lref = 1mH
+Lref = 1mH，优先选择实测值稳定、直流电阻较低的电感。
 ```
 
-100pF 一端非常吃布线和寄生电容，洞洞板需要短线、靠近测试夹、做开路校准。该部分作为发挥项冲分。
+100pF 一端非常吃布线和寄生电容，洞洞板需要短线、靠近测试夹、做开路校准。该部分作为发挥项冲分。扫频相位法的优点是不用依赖二极管包络和 LC 自激起振，但它必须依赖两路整形稳定翻转、MCPWM Capture 相位计算和频率相关校准。
+
+### 6.4.1 旧 LC 自激/PCNT 方案存档
+
+旧方案思路是“未知 L/C + 标准 C/L 形成 LC 振荡，LM393 整形后送 GPIO32 PCNT 计频”。这个方案保留为历史备选，原因如下：
+
+```text
+优点：
+1. 软件简单，只要有稳定方波就能计频。
+2. 公式直观，答辩解释成本低。
+
+问题：
+1. 当前旧原理图只是把 L/C 并到 TEST_X-GND，没有完整有源反馈和补能闭环。
+2. LM393 输出只到 GPIO32，没有回灌 LC 回路，因此被动网络不会持续自激。
+3. 实测 l/k 多次 no_frequency，问题符合拓扑缺口，不应继续只调 PCNT 公式。
+
+处理：
+1. 旧原理图图片已改名为 docs/旧原理图.png。
+2. 旧 LC 自激方案作为历史方案保存，不作为新主线。
+3. 后续新原理图以 AD9833 扫频相位法为主。
+```
 
 ---
 
@@ -332,10 +364,14 @@ RC 充电曲线测试
  ├─ 是：判定为电容，计算 C，并测 ESR 趋势
  └─ 否
  ↓
-接入 LC 振荡支路
+接入 AD9833 扫频相位支路
  ↓
-有稳定频率？
- ├─ 是：根据当前接入标准件判断 L 或小 C
+REF/SENSE 两路方波稳定？
+ ├─ 否：显示“LC 相位链路未就绪/未识别”
+ └─ 是
+ ↓
+扫频找到相位过零/最小点？
+ ├─ 是：根据当前标准件计算 L 或小 C
  └─ 否：显示“短路/超量程/未识别”
 ```
 
@@ -344,9 +380,9 @@ RC 充电曲线测试
 ```text
 电阻：电压快速稳定，没有明显充电曲线。
 大电容：先像短路，随后电压缓慢上升。
-电感：直流最终可能像低阻/短路，因此必须再用 LC 振荡确认。
-小电容：RC 充电太快，优先用 LC 振荡。
-短路：直流低阻且 LC 不起振。
+电感：直流最终可能像低阻/短路，因此必须再用扫频相位确认谐振。
+小电容：RC 充电太快或寄生影响大，优先用扫频相位法确认。
+短路：直流低阻且扫频相位链路无有效谐振特征。
 开路：轻探测后 TEST_X 接近悬空/高阻状态。
 ```
 
@@ -354,7 +390,7 @@ RC 充电曲线测试
 
 ## 8. 开关与切换方案
 
-不使用 CD4051/CD4066 作为主测量路径。原因是这类模拟开关导通电阻较大，例如 CD4051B 在 VDD = 15V 时典型导通电阻为 125Ω，CD4066B 也有类似 125Ω 级别导通电阻，这会严重污染 100Ω 电阻、ESR 和 LC 振荡测量。([德州仪器][3])
+不使用 CD4051/CD4066 作为主测量路径。原因是这类模拟开关导通电阻较大，例如 CD4051B 在 VDD = 15V 时典型导通电阻为 125Ω，CD4066B 也有类似 125Ω 级别导通电阻，这会严重污染 100Ω 电阻、ESR 和 LC 扫频相位测量。([德州仪器][3])
 
 最终开关策略：
 
@@ -368,14 +404,22 @@ N 沟道 MOS 管
 ESR 脉冲：
 GPIO 或 MOS 控制 + 220Ω 限流电阻
 
-LC 振荡标准件接入：
-5V 小信号继电器或 5V 继电器模块
+LC 标准件接入：
+5V 小信号继电器或 5V 继电器模块，只负责切入 Cref/Lref
 
-比较器输出：
-LM393 开集电极输出，上拉到 3.3V 后送入 ESP32
+扫频激励：
+AD9833 模块输出正弦波，优先使用 PGA_OUT，经 Rdrive 注入 TEST_X
+
+相位整形：
+REF 与 SENSE 都走同一片 74HC14 的两个门，输出 3.3V 方波送 ESP32
+
+相位捕获：
+ESP32 MCPWM Capture 双通道，共用同一个 capture timer
 ```
 
-LM393 是双路比较器，供电范围 2V～36V，输出类型为 open-collector/open-drain，典型传播延迟约 1.3μs，适合把 LC 振荡波形整形成 ESP32 可计数的方波。([德州仪器][4])
+LM393 是双路比较器，供电范围 2V～36V，输出类型为 open-collector/open-drain，典型传播延迟约 1.3μs。这个延迟在 500kHz 时已经接近一个周期的 65%，不适合作为高频相位主链路；它可以保留为阈值诊断或低速辅助比较器。([德州仪器][4])
+
+SN74HC14 是带施密特触发输入的六路反相器，适合把偏置后的交流波形整形成数字方波。主相位链路要求 REF 和 SENSE 经过同一片芯片、相同数量的反相器，尽量让固定传播延迟互相抵消；若某一路多过一级反相器，软件必须补偿 180° 或固定延迟。([Texas Instruments][8])
 
 ---
 
@@ -390,7 +434,9 @@ USB 5V 输入
  └── ESP32 板载 3.3V
        ├── OLED
        ├── ADS1115
-       ├── LM393 输出上拉
+       ├── AD9833 模块逻辑/模拟供电
+       ├── 74HC14 相位整形
+       ├── LM393 辅助诊断
        └── GPIO/ADC 逻辑电平
 ```
 
@@ -398,17 +444,18 @@ USB 5V 输入
 
 ```text
 1. ESP32 GPIO 不能直接接 5V。
-2. LM393 输出必须上拉到 3.3V，再接 ESP32。
+2. 74HC14 必须用 3.3V 供电，这样输出到 GPIO32/GPIO35 是 3.3V 逻辑。
 3. 继电器线圈不能直接由 GPIO 驱动，需要模块自带驱动，或用 MOS/三极管驱动。
 4. 每个 IC 电源旁边放 100nF 去耦电容。
 5. 电源入口放 10μF～47μF 电容。
+6. AD9833、ESP32、74HC14、OLED/ADS1115 和继电器模块逻辑侧必须共地。
 ```
 
 ---
 
 ## 10. ADC 选择
 
-基础方案可以只用 ESP32 内置 ADC1。ESP32 官方文档说明 ADC1 在 GPIO32～GPIO39，ADC2 会被 Wi-Fi 使用，因此若后续要开 Wi-Fi/Web 展示，模拟采样应优先用 ADC1。([Espressif Systems][1])
+基础慢速测量可以只用 ESP32 内置 ADC1。ESP32 官方文档说明 ADC1 在 GPIO32～GPIO39，ADC2 会被 Wi-Fi 使用，因此若后续要开 Wi-Fi/Web 展示，模拟采样应优先用 ADC1。([Espressif Systems][1])
 
 推荐增强件：ADS1115 模块。ADS1115 是 16 位、4 通道、I2C、最高 860SPS 的 Δ-Σ ADC，带 PGA、内部参考、振荡器和比较器功能。它适合慢速电压测量，例如电阻分压、大电容 RC 充电曲线和校准，但不适合 ESR 快速瞬态和 LC 高频波形。([德州仪器][5])
 
@@ -417,7 +464,7 @@ USB 5V 输入
 ```text
 基础可跑：ESP32 ADC1
 增强稳定：ADS1115
-LC 测频：不用 ADC，用 LM393 + ESP32 PCNT
+扫频相位：不用 ADC 采高频，用 AD9833 + 74HC14 + ESP32 MCPWM Capture
 ESR 趋势：不用 ADS1115，优先 ESP32 ADC 快速采样/趋势阈值
 ```
 
@@ -430,7 +477,7 @@ ESR 趋势：不用 ADS1115，优先 ESP32 ADC 快速采样/趋势阈值
 | OLED/ADS1115 SDA    |    GPIO21 | I2C                    |
 | OLED/ADS1115 SCL    |    GPIO22 | I2C                    |
 | TEST_X ADC          |    GPIO34 | ADC1，只输入           |
-| 备用 ADC / 电源监测 |    GPIO35 | ADC1，只输入           |
+| SENSE_CAPTURE       |    GPIO35 | MCPWM Capture 输入，只输入 |
 | 1MΩ 探测支路        |    GPIO25 | 输出/高阻切换          |
 | 100kΩ 支路          |    GPIO26 | 输出/高阻切换          |
 | 10kΩ 支路           |    GPIO27 | 输出/高阻切换          |
@@ -439,13 +486,15 @@ ESR 趋势：不用 ADS1115，优先 ESP32 ADC 快速采样/趋势阈值
 | ESR 脉冲            |    GPIO17 | 输出控制               |
 | 继电器 Cref         |    GPIO18 | 测电感时接入标准电容   |
 | 继电器 Lref         |    GPIO19 | 测小电容时接入标准电感 |
-| LC 频率输入         |    GPIO32 | PCNT 输入              |
+| AD9833 DAT / SDATA  |    GPIO23 | 软件 SPI 数据          |
+| AD9833 CLK / SCLK   |     GPIO5 | 软件 SPI 时钟          |
+| AD9833 FSY / FSYNC  |    GPIO13 | AD9833 片选/帧同步     |
+| AD9833 CS / PGA_CS  |     GPIO4 | 模块 PGA/数字电位器片选 |
+| REF_CAPTURE         |    GPIO32 | MCPWM Capture 输入     |
 | 测量键              |    GPIO33 | 按键                   |
-| 上一条记录          |    GPIO13 | 按键                   |
-| 下一条记录          |  GPIO15/4 | 需实测启动稳定性       |
-| 校准/模式键         |   GPIO4/5 | 可选                   |
+| 上一条/下一条/模式键 |      暂缓 | 先用串口命令或长按逻辑 |
 
-最终以实际 ESP32 开发板丝印和启动情况微调。GPIO0、2、12、15 等启动相关脚谨慎使用。
+最终以实际 ESP32 开发板丝印和启动情况微调。GPIO35 是输入-only，没有内部上拉/下拉，但接 74HC14 推挽输出没有问题；它不能拿去做 AD9833 DAT/CLK/CS。GPIO0、2、12、15 等启动相关脚谨慎使用。
 
 ---
 
@@ -473,7 +522,9 @@ ESR 趋势：不用 ADS1115，优先 ESP32 ADC 快速采样/趋势阈值
 
 | 器件          | 推荐规格                | 数量 | 作用               | 替换规则            |
 | ------------- | ----------------------- | ---: | ------------------ | ------------------- |
-| LM393         | DIP-8 双比较器          | 3～5 | LC 波形整形        | LM339/LM311 可替换  |
+| AD9833 模块   | 带 Vout/PGA 输出的小模块 | 1～2 | 扫频正弦激励       | 优先选 3.3V 可用模块 |
+| 74HC14        | 六路施密特触发反相器     | 2～3 | REF/SENSE 双路整形 | 用同一片做两路相位   |
+| LM393         | DIP-8 双比较器          | 1～2 | 辅助阈值诊断       | 不作为高频相位主链路 |
 | N-MOS         | AO3400 / 2N7000 / BS170 | 若干 | 放电/驱动          | 3.3V 逻辑电平可导通 |
 | 5V 继电器模块 | 2 路或 4 路             |    1 | 自动接入 Cref/Lref | 必须 5V，不买 24V   |
 | 1N4148/1N4007 | 小信号/整流二极管       | 若干 | 继电器续流保护     | 模块自带则可少用    |
@@ -500,6 +551,7 @@ ESR 趋势：不用 ADS1115，优先 ESP32 ADC 快速采样/趋势阈值
 | 成品数字电桥模块   | 题目明确禁止                     |
 | 24V 继电器         | 供电复杂，不适合 ESP32 小系统    |
 | 全阻抗分析专用模块 | 时间短、集成复杂、答辩风险大     |
+| LM393 高频相位主链路 | 传播延迟量级过大，500kHz 附近相位误差不可接受 |
 
 ---
 
@@ -539,23 +591,49 @@ GPIO17 ─── 220Ω ─── TEST_X
 ADC 同时监测 TEST_X 初始跳变
 ```
 
-### 13.4 LC 振荡支路
+### 13.4 AD9833 扫频相位支路
 
 ```text
 测电感模式：
-TEST_X ─── DUT电感 ─── GND
+AD9833 PGA_OUT ─── Rdrive 10kΩ ─── TEST_X
+TEST_X ─── DUT电感 Lx ─── GND
 TEST_X ─── 继电器RY_CREF ─── Cref 100nF ─── GND
-TEST_X ─── LM393输入
-LM393输出 ─── 4.7k上拉到3.3V ─── GPIO32 PCNT
 ```
 
 ```text
 测小电容模式：
-TEST_X ─── DUT小电容 ─── GND
+AD9833 PGA_OUT ─── Rdrive 10kΩ ─── TEST_X
+TEST_X ─── DUT小电容 Cx ─── GND
 TEST_X ─── 继电器RY_LREF ─── Lref 1mH ─── GND
-TEST_X ─── LM393输入
-LM393输出 ─── 4.7k上拉到3.3V ─── GPIO32 PCNT
 ```
+
+```text
+REF 整形：
+AD9833 PGA_OUT ── 100nF ── REF_IN ── 74HC14 A ── GPIO32 REF_CAPTURE
+                           │
+                           ├── 100kΩ ── 3.3V
+                           └── 100kΩ ── GND
+
+SENSE 整形：
+TEST_X ───────── 100nF ── SENSE_IN ── 74HC14 B ── GPIO35 SENSE_CAPTURE
+                           │
+                           ├── 100kΩ ── 3.3V
+                           └── 100kΩ ── GND
+```
+
+```text
+AD9833 软件 SPI：
+GPIO23 ─── DAT / SDATA
+GPIO5  ─── CLK / SCLK
+GPIO13 ─── FSY / FSYNC
+GPIO4  ─── CS / PGA_CS
+
+AD9833 VCC ─── 3.3V
+AD9833 GND ─── GND
+AD9833 PGA_OUT 优先作为扫频激励和 REF 来源
+```
+
+74HC14 的输入不能低于 GND，也不能高于 VCC，所以 REF 与 SENSE 都必须先做 AC 耦合和 1.65V 中点偏置。74HC14 用 3.3V 供电，输出再送 ESP32，避免 5V 逻辑伤到 GPIO。
 
 ---
 
@@ -572,19 +650,20 @@ LM393输出 ─── 4.7k上拉到3.3V ─── GPIO32 PCNT
 │                              │
 │ 左下：参考电阻 + ADS1115       │
 │ 中下：TEST_X 测试夹端子        │
-│ 右下：LM393 + 继电器 + LC区     │
+│ 右下：AD9833 + 74HC14 + 继电器 + LC区 │
 └──────────────────────────────┘
 ```
 
 布线原则：
 
 ```text
-1. TEST_X 到测试夹、Cref、Lref、LM393 输入尽量短。
-2. LC 振荡区远离 ESP32 天线、OLED 线、继电器线圈。
+1. TEST_X 到测试夹、Cref、Lref、SENSE_IN 尽量短。
+2. AD9833、74HC14、LC 区远离 ESP32 天线、OLED 线、继电器线圈。
 3. 继电器线圈电源和数字控制线不要贴着 TEST_X 走。
 4. 所有 GND 共地，但模拟测量地线尽量短、粗。
 5. 每个 IC 旁边放 100nF 去耦。
-6. 洞洞板焊完后，用万用表蜂鸣档逐条查短路和连通。
+6. REF_IN 与 SENSE_IN 两路的耦合电容、偏置电阻、74HC14 门尽量对称布局。
+7. 洞洞板焊完后，用万用表蜂鸣档逐条查短路和连通。
 ```
 
 ---
@@ -600,7 +679,9 @@ main.ino
 ├── adc_reader.h/.cpp        ESP32 ADC / ADS1115 统一读数
 ├── measure_resistor.h/.cpp  电阻分压测量
 ├── measure_cap_rc.h/.cpp    大电容 RC 测量
-├── measure_lc.h/.cpp        LC 振荡测频
+├── ad9833_driver.h/.cpp     AD9833 频率设置与扫频控制
+├── phase_capture.h/.cpp     MCPWM Capture 双通道相位捕获
+├── measure_lc_phase.h/.cpp  LC 扫频相位找谐振点
 ├── measure_esr.h/.cpp       ESR 趋势
 ├── identify.h/.cpp          自动识别状态机
 ├── records.h/.cpp           最近 5 次记录
@@ -618,6 +699,67 @@ struct MeasureRecord {
   EsrLevel esrLevel;    // 电容时显示 ESR 趋势
   uint32_t timestamp;   // 测量时间
 };
+```
+
+### 15.1 MCPWM Capture 相位计算
+
+相位法要测的是 REF 上升沿和 SENSE 上升沿之间的时间差：
+
+```text
+Δt = t(SENSE 上升沿) - t(REF 上升沿)
+φ = 360° × Δt / T
+T = 1 / f
+```
+
+这里不能继续用 PCNT。PCNT 只适合数脉冲个数，它不知道“两路上升沿相差多少个纳秒”。RMT 可以测单路脉宽/周期，但两路 RMT RX 不是天然共用同一个绝对时间戳。ESP32 的 MCPWM Capture 更合适，因为 capture timer 可以连接多个 capture channel，每个 GPIO 边沿到来时锁存同一个计数器的值。Espressif 的 MCPWM 文档也说明 capture timer 连接多个独立 capture channel，channel 可以分配 GPIO，并且 capture channel 有输入 prescale 配置。([Espressif Systems][2])
+
+高频时不要每个边沿都进中断。500kHz 时，REF 与 SENSE 两路上升沿合计可达 100 万次/秒，Arduino/FreeRTOS 回调和串口打印都承受不了。实际方案使用 capture channel 的 `prescale`：
+
+```text
+CAP_PRESCALE = 64 或 128
+
+REF 相邻两次捕获间隔 = N × T
+T = REF_CAPTURE_INTERVAL / N
+Δt_mod = (SENSE_CAPTURE - REF_CAPTURE) mod T
+φ = 360° × Δt_mod / T
+```
+
+经典 ESP32 若 capture 计数基准接近 80MHz，则 1 tick 约 12.5ns。500kHz 周期为 2μs，理论量化约 2.25°/tick。但实际误差主要来自 74HC14 阈值、输入幅度、噪声、边沿斜率、两路传播延迟差和布线寄生，所以最终要靠直通校准修正。
+
+### 15.2 相位校准与扫频算法
+
+正式测量前必须做直通校准：
+
+```text
+PGA_OUT 同时接 REF 整形和 SENSE 整形
+扫 5kHz～800kHz
+记录 φ_calibration(f)
+```
+
+实际测量时：
+
+```text
+φ_corrected(f) = φ_measured(f) - φ_calibration(f)
+```
+
+扫频流程：
+
+```text
+1. 关闭 R1M/R100K/R10K/R1K，GPIO17 高阻，放电 MOS 关闭。
+2. 只吸合当前需要的 Cref 或 Lref 继电器。
+3. AD9833 设置频率 f，等待 1～3ms 稳定。
+4. MCPWM Capture 采集 REF/SENSE 若干次边沿时间戳。
+5. 计算频率、平均相位、方差和边沿稳定性。
+6. 粗扫找相位符号变化、相位局部最小或斜率突变。
+7. 在候选频率附近细扫或二分，得到 f0。
+8. 用 f0 代入 LC 公式计算 Lx 或 Cx。
+```
+
+推荐第一版扫频范围：
+
+```text
+测电感：Cref = 100nF，扫 4kHz～250kHz，对数粗扫 80～120 点。
+测小电容：Lref = 1mH，扫 10kHz～800kHz，对数粗扫 100～150 点。
 ```
 
 ---
@@ -659,15 +801,15 @@ RC 充电曲线
 按键回放
 ```
 
-### 第 4 天：LC 振荡测电感
+### 第 4 天：AD9833 扫频相位链路
 
 完成：
 
 ```text
-LM393 比较器整形
-继电器接入 Cref
-ESP32 PCNT 测频
-100μH～10mH 电感初步测量
+AD9833 软件 SPI 设置频率
+74HC14 REF/SENSE 双路整形
+MCPWM Capture 双通道捕获
+PGA_OUT 直通校准，相位应接近稳定偏差
 ```
 
 ### 第 5 天：发挥项
@@ -677,7 +819,8 @@ ESP32 PCNT 测频
 ```text
 100Ω～10kΩ 电阻扩展
 100μF 电容扩展
-小电容 LC 测量尝试
+电感：Cref=100nF 扫频找谐振
+小电容：Lref=1mH 扫频找谐振
 ESR 低/中/高趋势
 校准系数写入
 ```
@@ -701,22 +844,26 @@ ESR 低/中/高趋势
 
 | 风险               | 原因                             | 应对                                     |
 | ------------------ | -------------------------------- | ---------------------------------------- |
-| 100pF 小电容误差大 | 洞洞板/飞线寄生电容明显          | 短线、开路校准、作为发挥冲分             |
-| ESR 不精确         | ESP32 ADC 难抓高速瞬态           | 只显示趋势，符合题目“展示趋势即可”       |
-| 10μH 电感难测      | 频率较高、比较器与布线影响       | 优先保证 100μH～10mH，10μH 做校准冲刺    |
-| 继电器噪声         | 线圈干扰模拟节点                 | 续流二极管、分区布线、远离 TEST_X        |
-| ESP32 ADC 偏差     | ADC 非精密仪表                   | 多次平均、校准、可选 ADS1115             |
-| 自动识别误判       | 电感直流像短路，电容初始也像短路 | 分阶段判断：直流探测 + RC 曲线 + LC 振荡 |
+| 100pF 小电容误差大 | 洞洞板/飞线寄生电容明显          | 短线、开路校准、作为发挥冲分                 |
+| ESR 不精确         | ESP32 ADC 难抓高速瞬态           | 只显示趋势，符合题目“展示趋势即可”           |
+| 10μH 电感难测      | 谐振频率较高、相位前端延迟影响   | 优先保证 100μH～10mH，10μH 做校准冲刺        |
+| 相位曲线乱跳       | 74HC14 输入幅度不足或阈值漂移    | 提高 PGA 幅度，缩短线，必要时改快速比较器     |
+| 捕获中断过多       | 高频扫频时两路边沿事件太密       | MCPWM Capture 使用 prescale，串口限频打印     |
+| 继电器噪声         | 线圈干扰模拟节点                 | 续流二极管、分区布线、远离 TEST_X            |
+| ESP32 ADC 偏差     | ADC 非精密仪表                   | 多次平均、校准、可选 ADS1115                 |
+| 自动识别误判       | 电感直流像短路，电容初始也像短路 | 分阶段判断：直流探测 + RC 曲线 + 扫频相位确认 |
 
 ---
 
 ## 18. 一句话版结论
 
-本方案采用 **ESP32 + OLED + 按键 + 两端测试夹具** 的台式结构，通过 **分压法测电阻、RC 充电法测大电容、LC 振荡测电感和小电容、脉冲法显示 ESR 趋势**，由 ESP32 本地状态机完成自动识别、测量、显示和最近 5 次记录。硬件上不使用成品 LCR 模块，不使用 CD4051/CD4066 作为主测量路径，LC 支路使用 5V 继电器自动接入标准电容/电感，比较器输出送 ESP32 PCNT 计频。该方案能覆盖基础要求，并预留发挥部分冲分能力。
+本方案采用 **ESP32 + OLED + 按键 + 两端测试夹具** 的台式结构，通过 **分压法测电阻、RC 充电法测大电容、AD9833 扫频相位法测电感和小电容、脉冲法显示 ESR 趋势**，由 ESP32 本地状态机完成自动识别、测量、显示和最近 5 次记录。硬件上不使用成品 LCR 模块，不使用 CD4051/CD4066 作为主测量路径；LC 支路使用 5V 继电器自动接入标准电容/电感，AD9833 主动扫频，74HC14 双通道整形，ESP32 MCPWM Capture 双通道测相位并寻找谐振点。旧 LC 自激/PCNT 原理图已保存为历史方案，新原理图按扫频相位法重画。
 
 [1]: https://docs.espressif.com/projects/esp-idf/en/v4.2/esp32/api-reference/peripherals/adc.html?utm_source=chatgpt.com "Analog to Digital Converter - ESP32 - — ESP-IDF Programming Guide v4.2 documentation"
-[2]: https://docs.espressif.com/projects/esp-idf/en/v4.4.8/esp32/api-reference/peripherals/pcnt.html?utm_source=chatgpt.com "Pulse Counter (PCNT) - ESP32 - — ESP-IDF Programming Guide v4.4.8 documentation"
+[2]: https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/mcpwm.html "Motor Control Pulse Width Modulator (MCPWM) - ESP32 - ESP-IDF Programming Guide"
 [3]: https://www.ti.com/product/CD4051B/part-details/CD4051BPW?utm_source=chatgpt.com "CD4051B | Buy TI Parts | TI.com"
 [4]: https://www.ti.com.cn/product/cn/LM393?utm_source=chatgpt.com "LM393 数据表、产品信息和支持 | 德州仪器 TI.com.cn"
 [5]: https://www.ti.com.cn/product/cn/ADS1115?utm_source=chatgpt.com "ADS1115 数据表、产品信息和支持 | 德州仪器 TI.com.cn"
 [6]: https://perfboard.app/?utm_source=chatgpt.com "PerfBoard: Route your perfboard wires, get exact cut lengths and bend points"
+[7]: https://www.analog.com/en/products/ad9833.html "AD9833 Datasheet and Product Info | Analog Devices"
+[8]: https://www.ti.com/product/SN74HC14 "SN74HC14 data sheet, product information and support | TI.com"

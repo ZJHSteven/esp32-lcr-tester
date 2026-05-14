@@ -1,10 +1,10 @@
 # 项目状态快照（保持短小：建议 <= 200~400 行）
 
 ## 当前结论（必须最新）
-- 现状：正式原理图已接好面包板；10kΩ、220Ω 能被识别为电阻；100nF～110nF 电容经 RC 计时修复后，`c` 可测到约 `0.102uF`，`x` 可自动识别为 `CAPACITOR` 约 `0.098uF`；LC 线路仍无可用 GPIO32 方波。已新增 `docs/perfboard/` 74x31 洞洞板第一版施工图，用于把当前面包板连接迁移到双面镀锡洞洞板。
+- 现状：正式技术方案已升级为 AD9833 扫频相位法：电感/小电容不再以旧 LC 自激/PCNT 作为主线，而是由 AD9833 主动扫频、74HC14 双通道整形、ESP32 MCPWM Capture 双通道捕获 REF/SENSE 相位差并寻找谐振点。旧原理图图片已从时间戳截图改名为 `docs/旧原理图.png`，等待后续放入新版原理图。
 - 已完成：GPIO34 ADC、电阻分压主干、GPIO16 放电 MOS 基础控制、GPIO17 ESR 脉冲安全态、GPIO18/19 继电器安全态、串口开路自检。
-- 正在做：把面包板线束迁移到 74x31 洞洞板。洞洞板图按模块/插件施工处理，默认使用插件电阻、端子、排针、LM393 DIP8 或 SOP8 转 DIP 转接板、AO3400A SOT23 转接板；U3 ADS1115 作为可选模块区。
-- 下一步：按 `docs/perfboard/perfboard-wiring.md` 先焊 GND/3V3/TEST_X 母线，再逐网焊接和蜂鸣档复核；若实物 ESP32 开发板或模块排针尺寸和图中假设不同，先改 `tools/generate_perfboard_layout.mjs` 的孔位再重新生成图纸。
+- 正在做：等待按新版 AD9833 + 74HC14 + MCPWM Capture 相位法重画原理图；旧洞洞板/旧 LC 自激资料只作为历史参考，不继续按旧拓扑施工。
+- 下一步：先画新原理图，确认 AD9833 软件 SPI 引脚、REF/SENSE 捕获引脚、74HC14 偏置整形和 Cref/Lref 继电器接入；再改固件的相位捕获与扫频算法。
 
 ## 关键决策与理由（防止“吃书”）
 - 决策A：第一天只做电阻分压，不接 OLED、不做自动档位。（原因：先验证最核心的 ADC + 参考电阻测量链路。）
@@ -21,6 +21,8 @@
 - 决策L：当前 LC 原理图不能当作完整振荡器继续调参。（原因：EasyEDA 当前页显示 Lref/Cref 只是通过继电器并到 TEST_X-GND，LM393 只比较 TEST_X 与 1.65V 参考并输出到 GPIO32，没有把输出反馈到 LC 回路，也没有独立激励源；因此 `l/k` 的 `no_frequency` 与电路拓扑一致。）
 - 决策M：新增 `g` 敲钟法实验模块，但暂不接入正式自动识别。（原因：100nF 电容已能用 RC 法粗测；敲钟法可能复用 ESR 脉冲和 Lref 验证 LC 衰减振铃是否可捕捉，适合作为独立实验，不应影响当前稳定的 RC 路径。）
 - 决策N：敲钟法暂不能直接判死刑，先把 Lref 接入链路作为硬件故障排查。（原因：`pulse_only` 已证明 GPIO17 可以给 DUT 充电且 LM393/GPIO32 能单次翻转；但 `u` 显示 Lref ON 时 100k/1k 上拉仍是 3113mV，不符合 1mH 到 GND 的直流低阻特征。）
+- 决策O：电感/小电容主方案改为 AD9833 扫频相位法，不再优先使用 RMT 或 PCNT。（原因：相位法要比较 REF 与 SENSE 两路边沿时间差，MCPWM Capture 双通道能用同一个 capture timer 给两路 GPIO 锁存时间戳；RMT 更适合单路脉宽/周期，PCNT 只数脉冲不给相位时间戳。）
+- 决策P：LM393 不作为高频相位主链路，74HC14 作为第一版整形器件。（原因：LM393 传播延迟量级对 500kHz 相位测量太大；74HC14 两路同片同级整形更容易做固定延迟校准。）
 
 ## 最新实测记录
 - 串口设备：`COM8`，识别为 CH340 USB-SERIAL。
@@ -74,6 +76,8 @@
 - OLED 实物验证：上传 OLED 版固件后，串口 `b` 返回 `oled_status | ready=true | address=0x3C`，说明 ESP32 已经在 GPIO21/GPIO22 I2C 总线上找到 SSD1306。随后 HTTP `/api/measure/identify` 返回 `CAPACITOR 0.09021uF status=ok`，`/api/records` 能读回记录；固件路径上 `recordsAdd()` 已触发 OLED 最近记录刷新。
 - 洞洞板布局输出：新增 `tools/generate_perfboard_layout.mjs`，从 EasyEDA bridge 导出当前原理图网络快照，并生成 `docs/perfboard/perfboard-layout.html`、顶面 SVG、底面镜像 SVG、孔位 CSV、施工说明和 `easyeda-net-export.json`。
 - 洞洞板布局校验：当前按 74x31 孔坐标生成 80 个元件/端子引脚，80 个唯一孔位；自动检查结果为无重复占孔、无越界孔位。第一版布局把 ESP32 DevKit 放左侧，电阻/TEST_X 小信号区放中间，LM393/Vref 放右中，继电器逻辑端和触点端放右侧。
+- 方案文档更新：`docs/TI 杯校内选拔题 2：简易元器件特性测试仪最终技术方案.md` 已把电感/小电容章节、引脚表、原理图草稿、软件模块、风险表和一句话结论统一改为 AD9833 扫频相位法；明确使用 MCPWM Capture 双通道相位捕获，不使用 RMT 作为主线。
+- 旧图归档：原 `docs/屏幕截图 2026-05-14 224347.png` 已改名为 `docs/旧原理图.png`，用于标记旧 LC 自激/PCNT 拓扑，后续新版原理图另行加入。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。
