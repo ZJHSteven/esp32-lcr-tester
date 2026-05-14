@@ -152,6 +152,11 @@
   - 第 3 段 `charge_then_relay`：先给 DUT 充电，再吸合 Lref，捕捉继电器接入瞬间边沿。目的：绕开“Lref 直流短到地导致充不起来”的问题。
   - 每段都输出 `high_samples/low_samples/transitions/edge_times_us`，避免只看到 `edges=0` 却不知道是注入失败、比较器不过阈值，还是捕捉窗口错过瞬态。
   - 若 `pulse_only` 能让 GPIO32 翻转，但 `connected/charge_then_relay` 仍无边沿，结论偏向 LC 回路阻尼/阈值问题；若 `pulse_only` 也不翻转，先查 GPIO17+220Ω 到 TEST_X 的注入链路。
+- 最新实测结论：
+  - `pulse_only` 可把 TEST_X 从约 `142mV` 打到 `3113mV`，并让 GPIO32 出现 1 次阈值翻转，说明 GPIO17 注入链路和 LM393/GPIO32 单次翻转链路不是完全坏的。
+  - `connected` 与 `charge_then_relay` 没有出现多边沿振铃，中断捕捉也没有抓到高速边沿。
+  - `u` Lref 直流夹位诊断显示 Lref ON 后，100k/1k 上拉仍能把 TEST_X 拉到 `3113mV`，这与“1mH 电感已接到 TEST_X-GND”矛盾。
+  - 下一步优先确认 Lref 继电器触点、电感两端、GND 与 TEST_X 节点；在这个直流接入问题解决前，不继续把 `edges=0` 解释为敲钟法物理不可行。
 
 ## LM393 独立诊断计划
 - 目标：在不使用 LC、不使用敲钟法的情况下，验证 LM393 输入/参考/输出/GPIO32 链路是否会随 TEST_X 电压跨过阈值而翻转。
