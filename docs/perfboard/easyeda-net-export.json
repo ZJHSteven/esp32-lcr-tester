@@ -1,0 +1,1998 @@
+{
+  "exportedAt": "2026-05-14T21:30:24.967Z",
+  "components": [
+    {
+      "ref": "R1",
+      "name": "1k range: GPIO14 to TEST_X",
+      "footprint": "r0603",
+      "x": 355,
+      "y": 295,
+      "pins": [
+        {
+          "no": "2",
+          "name": "2",
+          "x": 375,
+          "y": 295,
+          "nc": false,
+          "nets": [
+            "TEST_X"
+          ]
+        },
+        {
+          "no": "1",
+          "name": "1",
+          "x": 335,
+          "y": 295,
+          "nc": false,
+          "nets": [
+            "GPIO14_R1K"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "R3",
+      "name": "100k charge/range: GPIO26 to TEST_X",
+      "footprint": "r0603",
+      "x": 355,
+      "y": 425,
+      "pins": [
+        {
+          "no": "2",
+          "name": "2",
+          "x": 375,
+          "y": 425,
+          "nc": false,
+          "nets": [
+            "TEST_X"
+          ]
+        },
+        {
+          "no": "1",
+          "name": "1",
+          "x": 335,
+          "y": 425,
+          "nc": false,
+          "nets": [
+            "GPIO26_R100K"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "R4",
+      "name": "1M probe: GPIO25 to TEST_X",
+      "footprint": "r0603",
+      "x": 355,
+      "y": 490,
+      "pins": [
+        {
+          "no": "2",
+          "name": "2",
+          "x": 375,
+          "y": 490,
+          "nc": false,
+          "nets": [
+            "TEST_X"
+          ]
+        },
+        {
+          "no": "1",
+          "name": "1",
+          "x": 335,
+          "y": 490,
+          "nc": false,
+          "nets": [
+            "GPIO25_R1M"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "R5",
+      "name": "220R ESR pulse: GPIO17 to TEST_X",
+      "footprint": "r0603",
+      "x": 350,
+      "y": 555,
+      "pins": [
+        {
+          "no": "2",
+          "name": "2",
+          "x": 370,
+          "y": 555,
+          "nc": false,
+          "nets": [
+            "TEST_X"
+          ]
+        },
+        {
+          "no": "1",
+          "name": "1",
+          "x": 330,
+          "y": 555,
+          "nc": false,
+          "nets": [
+            "GPIO17_ESR_PULSE"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "Q1",
+      "name": "AO3400A TEST_X discharge NMOS",
+      "footprint": "sot-23-3_l2.9-w1.3-p1.90-ls2.4-br",
+      "x": 525,
+      "y": 450,
+      "pins": [
+        {
+          "no": "3",
+          "name": "D",
+          "x": 535,
+          "y": 470,
+          "nc": false,
+          "nets": [
+            "TEST_X"
+          ]
+        },
+        {
+          "no": "1",
+          "name": "G",
+          "x": 505,
+          "y": 450,
+          "nc": false,
+          "nets": [
+            "GPIO16_DISCHARGE"
+          ]
+        },
+        {
+          "no": "2",
+          "name": "S",
+          "x": 535,
+          "y": 430,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "J1",
+      "name": "DUT clip: 1=TEST_X 2=GND",
+      "footprint": "conn-th_xy301v-a-5.0-2p",
+      "x": 540,
+      "y": 350,
+      "pins": [
+        {
+          "no": "1",
+          "name": "1",
+          "x": 520,
+          "y": 355,
+          "nc": false,
+          "nets": [
+            "TEST_X"
+          ]
+        },
+        {
+          "no": "2",
+          "name": "2",
+          "x": 520,
+          "y": 345,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "C1",
+      "name": "100nF Cref to GND via relay contact",
+      "footprint": "c0603",
+      "x": 535,
+      "y": 645,
+      "pins": [
+        {
+          "no": "1",
+          "name": "1",
+          "x": 515,
+          "y": 645,
+          "nc": false,
+          "nets": [
+            "CREF_RELAYED"
+          ]
+        },
+        {
+          "no": "2",
+          "name": "2",
+          "x": 555,
+          "y": 645,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "L1",
+      "name": "1mH Lref to GND via relay contact",
+      "footprint": "ind-th_bd6.7-p3.00-d0.7",
+      "x": 535,
+      "y": 720,
+      "pins": [
+        {
+          "no": "2",
+          "name": "2",
+          "x": 555,
+          "y": 720,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        },
+        {
+          "no": "1",
+          "name": "1",
+          "x": 515,
+          "y": 720,
+          "nc": false,
+          "nets": [
+            "LREF_RELAYED"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "R2",
+      "name": "10k range: GPIO27 to TEST_X",
+      "footprint": "r0603",
+      "x": 355,
+      "y": 360,
+      "pins": [
+        {
+          "no": "2",
+          "name": "2",
+          "x": 375,
+          "y": 360,
+          "nc": false,
+          "nets": [
+            "TEST_X"
+          ]
+        },
+        {
+          "no": "1",
+          "name": "1",
+          "x": 335,
+          "y": 360,
+          "nc": false,
+          "nets": [
+            "GPIO27_R10K"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "J2",
+      "name": "OLED I2C: 1=GND 2=3V3 3=SCL 4=SDA",
+      "footprint": "hdr-smd_4p-p2.54-h-m",
+      "x": 255,
+      "y": 180,
+      "pins": [
+        {
+          "no": "1",
+          "name": "1",
+          "x": 235,
+          "y": 195,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        },
+        {
+          "no": "2",
+          "name": "2",
+          "x": 235,
+          "y": 185,
+          "nc": false,
+          "nets": [
+            "3V3"
+          ]
+        },
+        {
+          "no": "3",
+          "name": "3",
+          "x": 235,
+          "y": 175,
+          "nc": false,
+          "nets": [
+            "I2C_SCL"
+          ]
+        },
+        {
+          "no": "4",
+          "name": "4",
+          "x": 235,
+          "y": 165,
+          "nc": false,
+          "nets": [
+            "I2C_SDA"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "R6",
+      "name": "100k LM393 Vref high",
+      "footprint": "r0603",
+      "x": 535,
+      "y": 530,
+      "pins": [
+        {
+          "no": "2",
+          "name": "2",
+          "x": 555,
+          "y": 530,
+          "nc": false,
+          "nets": [
+            "LM393_VREF"
+          ]
+        },
+        {
+          "no": "1",
+          "name": "1",
+          "x": 515,
+          "y": 530,
+          "nc": false,
+          "nets": [
+            "3V3"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "R7",
+      "name": "100k LM393 Vref low",
+      "footprint": "r0603",
+      "x": 535,
+      "y": 600,
+      "pins": [
+        {
+          "no": "2",
+          "name": "2",
+          "x": 555,
+          "y": 600,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        },
+        {
+          "no": "1",
+          "name": "1",
+          "x": 515,
+          "y": 600,
+          "nc": false,
+          "nets": [
+            "LM393_VREF"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "R8",
+      "name": "10k LM393 output pull-up",
+      "footprint": "r0603",
+      "x": 790,
+      "y": 600,
+      "pins": [
+        {
+          "no": "2",
+          "name": "2",
+          "x": 810,
+          "y": 600,
+          "nc": false,
+          "nets": [
+            "GPIO32_LC_FREQ"
+          ]
+        },
+        {
+          "no": "1",
+          "name": "1",
+          "x": 770,
+          "y": 600,
+          "nc": false,
+          "nets": [
+            "3V3"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "R9",
+      "name": "1k ESP32 ADC protect",
+      "footprint": "r0603",
+      "x": 355,
+      "y": 230,
+      "pins": [
+        {
+          "no": "2",
+          "name": "2",
+          "x": 375,
+          "y": 230,
+          "nc": false,
+          "nets": [
+            "TEST_X"
+          ]
+        },
+        {
+          "no": "1",
+          "name": "1",
+          "x": 335,
+          "y": 230,
+          "nc": false,
+          "nets": [
+            "GPIO34_ADC_IN"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "R10",
+      "name": "100k NMOS gate pulldown",
+      "footprint": "r0603",
+      "x": 535,
+      "y": 565,
+      "pins": [
+        {
+          "no": "2",
+          "name": "2",
+          "x": 555,
+          "y": 565,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        },
+        {
+          "no": "1",
+          "name": "1",
+          "x": 515,
+          "y": 565,
+          "nc": false,
+          "nets": [
+            "GPIO16_DISCHARGE"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "U3",
+      "name": "ADS1115 optional ADC",
+      "footprint": "vssop-10_l3.0-w3.0-p0.50-ls4.9-bl",
+      "x": 135,
+      "y": 325,
+      "pins": [
+        {
+          "no": "10",
+          "name": "SCL",
+          "x": 195,
+          "y": 345,
+          "nc": false,
+          "nets": [
+            "I2C_SCL"
+          ]
+        },
+        {
+          "no": "9",
+          "name": "SDA",
+          "x": 195,
+          "y": 335,
+          "nc": false,
+          "nets": [
+            "I2C_SDA"
+          ]
+        },
+        {
+          "no": "8",
+          "name": "VDD",
+          "x": 195,
+          "y": 325,
+          "nc": false,
+          "nets": [
+            "3V3"
+          ]
+        },
+        {
+          "no": "7",
+          "name": "AIN3",
+          "x": 195,
+          "y": 315,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "6",
+          "name": "AIN2",
+          "x": 195,
+          "y": 305,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "5",
+          "name": "AIN1",
+          "x": 75,
+          "y": 305,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        },
+        {
+          "no": "4",
+          "name": "AIN0",
+          "x": 75,
+          "y": 315,
+          "nc": false,
+          "nets": [
+            "TEST_X"
+          ]
+        },
+        {
+          "no": "3",
+          "name": "GND",
+          "x": 75,
+          "y": 325,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        },
+        {
+          "no": "2",
+          "name": "ALERT/RDY",
+          "x": 75,
+          "y": 335,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "1",
+          "name": "ADDR",
+          "x": 75,
+          "y": 345,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "U4",
+      "name": "LM393 LC comparator A used",
+      "footprint": "sop-8_l4.9-w3.9-p1.27-ls6.0-bl",
+      "x": 795,
+      "y": 420,
+      "pins": [
+        {
+          "no": "8",
+          "name": "VDD",
+          "x": 835,
+          "y": 450,
+          "nc": false,
+          "nets": [
+            "3V3"
+          ]
+        },
+        {
+          "no": "7",
+          "name": "7",
+          "x": 835,
+          "y": 440,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "6",
+          "name": "6",
+          "x": 835,
+          "y": 410,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        },
+        {
+          "no": "5",
+          "name": "5",
+          "x": 835,
+          "y": 400,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        },
+        {
+          "no": "3",
+          "name": "3",
+          "x": 755,
+          "y": 410,
+          "nc": false,
+          "nets": [
+            "TEST_X"
+          ]
+        },
+        {
+          "no": "2",
+          "name": "2",
+          "x": 755,
+          "y": 420,
+          "nc": false,
+          "nets": [
+            "LM393_VREF"
+          ]
+        },
+        {
+          "no": "4",
+          "name": "GND",
+          "x": 755,
+          "y": 400,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        },
+        {
+          "no": "1",
+          "name": "1",
+          "x": 755,
+          "y": 450,
+          "nc": false,
+          "nets": [
+            "GPIO32_LC_FREQ"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "R11",
+      "name": "10k ESP32 EN pull-up",
+      "footprint": "r0603",
+      "x": 355,
+      "y": 265,
+      "pins": [
+        {
+          "no": "2",
+          "name": "2",
+          "x": 375,
+          "y": 265,
+          "nc": false,
+          "nets": [
+            "ESP32_EN"
+          ]
+        },
+        {
+          "no": "1",
+          "name": "1",
+          "x": 335,
+          "y": 265,
+          "nc": false,
+          "nets": [
+            "3V3"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "U2",
+      "name": "ESP32 DevKit header interface",
+      "footprint": "",
+      "x": 160,
+      "y": 660,
+      "pins": [
+        {
+          "no": "1",
+          "name": "EN",
+          "x": 100,
+          "y": 750,
+          "nc": false,
+          "nets": [
+            "ESP32_EN"
+          ]
+        },
+        {
+          "no": "2",
+          "name": "VP",
+          "x": 100,
+          "y": 740,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "3",
+          "name": "VN",
+          "x": 100,
+          "y": 730,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "4",
+          "name": "D34",
+          "x": 100,
+          "y": 720,
+          "nc": false,
+          "nets": [
+            "GPIO34_ADC_IN"
+          ]
+        },
+        {
+          "no": "5",
+          "name": "D35",
+          "x": 100,
+          "y": 710,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "6",
+          "name": "D32",
+          "x": 100,
+          "y": 700,
+          "nc": false,
+          "nets": [
+            "GPIO32_LC_FREQ"
+          ]
+        },
+        {
+          "no": "7",
+          "name": "D33",
+          "x": 100,
+          "y": 690,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "8",
+          "name": "D25",
+          "x": 100,
+          "y": 680,
+          "nc": false,
+          "nets": [
+            "GPIO25_R1M"
+          ]
+        },
+        {
+          "no": "9",
+          "name": "D26",
+          "x": 100,
+          "y": 670,
+          "nc": false,
+          "nets": [
+            "GPIO26_R100K"
+          ]
+        },
+        {
+          "no": "10",
+          "name": "D27",
+          "x": 100,
+          "y": 660,
+          "nc": false,
+          "nets": [
+            "GPIO27_R10K"
+          ]
+        },
+        {
+          "no": "11",
+          "name": "D14",
+          "x": 100,
+          "y": 650,
+          "nc": false,
+          "nets": [
+            "GPIO14_R1K"
+          ]
+        },
+        {
+          "no": "12",
+          "name": "D12",
+          "x": 100,
+          "y": 640,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "13",
+          "name": "D13",
+          "x": 100,
+          "y": 630,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "14",
+          "name": "GND",
+          "x": 100,
+          "y": 620,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        },
+        {
+          "no": "15",
+          "name": "VIN",
+          "x": 100,
+          "y": 610,
+          "nc": false,
+          "nets": [
+            "5V_RELAY_MODULE"
+          ]
+        },
+        {
+          "no": "18",
+          "name": "5V",
+          "x": 150,
+          "y": 580,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "19",
+          "name": "GND",
+          "x": 170,
+          "y": 580,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        },
+        {
+          "no": "23",
+          "name": "3V3",
+          "x": 220,
+          "y": 610,
+          "nc": false,
+          "nets": [
+            "3V3"
+          ]
+        },
+        {
+          "no": "24",
+          "name": "GND",
+          "x": 220,
+          "y": 620,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        },
+        {
+          "no": "25",
+          "name": "D15",
+          "x": 220,
+          "y": 630,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "26",
+          "name": "D2",
+          "x": 220,
+          "y": 640,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "27",
+          "name": "D4",
+          "x": 220,
+          "y": 650,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "28",
+          "name": "RX2",
+          "x": 220,
+          "y": 660,
+          "nc": false,
+          "nets": [
+            "GPIO16_DISCHARGE"
+          ]
+        },
+        {
+          "no": "29",
+          "name": "TX2",
+          "x": 220,
+          "y": 670,
+          "nc": false,
+          "nets": [
+            "GPIO17_ESR_PULSE"
+          ]
+        },
+        {
+          "no": "30",
+          "name": "D5",
+          "x": 220,
+          "y": 680,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "31",
+          "name": "D18",
+          "x": 220,
+          "y": 690,
+          "nc": false,
+          "nets": [
+            "GPIO18_RELAY_CREF_IN1"
+          ]
+        },
+        {
+          "no": "32",
+          "name": "D19",
+          "x": 220,
+          "y": 700,
+          "nc": false,
+          "nets": [
+            "GPIO19_RELAY_LREF_IN2"
+          ]
+        },
+        {
+          "no": "33",
+          "name": "D21",
+          "x": 220,
+          "y": 710,
+          "nc": false,
+          "nets": [
+            "I2C_SDA"
+          ]
+        },
+        {
+          "no": "34",
+          "name": "RX0",
+          "x": 220,
+          "y": 720,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "35",
+          "name": "TX0",
+          "x": 220,
+          "y": 730,
+          "nc": true,
+          "nets": []
+        },
+        {
+          "no": "36",
+          "name": "D22",
+          "x": 220,
+          "y": 740,
+          "nc": false,
+          "nets": [
+            "I2C_SCL"
+          ]
+        },
+        {
+          "no": "37",
+          "name": "D23",
+          "x": 220,
+          "y": 750,
+          "nc": true,
+          "nets": []
+        }
+      ]
+    },
+    {
+      "ref": "J3",
+      "name": "4CH relay logic header: 1=IN4 spare 2=IN3 spare 3=IN2/GPIO19 4=IN1/GPIO18 5=DC-/GND 6=DC+/VIN-or-5V",
+      "footprint": "conn-th_6p-p2.50-v-m_header-male",
+      "x": 790,
+      "y": 525,
+      "pins": [
+        {
+          "no": "1",
+          "name": "1",
+          "x": 770,
+          "y": 535,
+          "nc": false,
+          "nets": []
+        },
+        {
+          "no": "2",
+          "name": "2",
+          "x": 770,
+          "y": 525,
+          "nc": false,
+          "nets": []
+        },
+        {
+          "no": "3",
+          "name": "3",
+          "x": 770,
+          "y": 515,
+          "nc": false,
+          "nets": [
+            "GPIO19_RELAY_LREF_IN2"
+          ]
+        },
+        {
+          "no": "4",
+          "name": "4",
+          "x": 810,
+          "y": 515,
+          "nc": false,
+          "nets": [
+            "GPIO18_RELAY_CREF_IN1"
+          ]
+        },
+        {
+          "no": "5",
+          "name": "5",
+          "x": 810,
+          "y": 525,
+          "nc": false,
+          "nets": [
+            "GND"
+          ]
+        },
+        {
+          "no": "6",
+          "name": "6",
+          "x": 810,
+          "y": 535,
+          "nc": false,
+          "nets": [
+            "5V_RELAY_MODULE"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "J4",
+      "name": "Relay CH1 contact terminal: 1=NC1 open 2=COM1/TEST_X 3=NO1/Cref",
+      "footprint": "conn-th_3p-p3.81_kf2edgv-3.81-3p",
+      "x": 790,
+      "y": 650,
+      "pins": [
+        {
+          "no": "1",
+          "name": "1",
+          "x": 770,
+          "y": 660,
+          "nc": false,
+          "nets": []
+        },
+        {
+          "no": "2",
+          "name": "2",
+          "x": 770,
+          "y": 650,
+          "nc": false,
+          "nets": [
+            "TEST_X"
+          ]
+        },
+        {
+          "no": "3",
+          "name": "3",
+          "x": 770,
+          "y": 640,
+          "nc": false,
+          "nets": [
+            "CREF_RELAYED"
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "J5",
+      "name": "Relay CH2 contact terminal: 1=NC2 open 2=COM2/TEST_X 3=NO2/Lref",
+      "footprint": "conn-th_3p-p3.81_kf2edgv-3.81-3p",
+      "x": 790,
+      "y": 725,
+      "pins": [
+        {
+          "no": "1",
+          "name": "1",
+          "x": 770,
+          "y": 735,
+          "nc": false,
+          "nets": []
+        },
+        {
+          "no": "2",
+          "name": "2",
+          "x": 770,
+          "y": 725,
+          "nc": false,
+          "nets": [
+            "TEST_X"
+          ]
+        },
+        {
+          "no": "3",
+          "name": "3",
+          "x": 770,
+          "y": 715,
+          "nc": false,
+          "nets": [
+            "LREF_RELAYED"
+          ]
+        }
+      ]
+    }
+  ],
+  "wires": [
+    {
+      "net": "GPIO14_R1K",
+      "line": [
+        335,
+        295,
+        250,
+        295
+      ],
+      "id": "e89815beae06bc5b"
+    },
+    {
+      "net": "GPIO26_R100K",
+      "line": [
+        335,
+        425,
+        250,
+        425
+      ],
+      "id": "79f847ffb853ba63"
+    },
+    {
+      "net": "GPIO25_R1M",
+      "line": [
+        335,
+        490,
+        250,
+        490
+      ],
+      "id": "99e848adb9dbc263"
+    },
+    {
+      "net": "GPIO16_DISCHARGE",
+      "line": [
+        505,
+        450,
+        450,
+        450
+      ],
+      "id": "9d70d1e65d77479c"
+    },
+    {
+      "net": "GPIO16_DISCHARGE",
+      "line": [
+        451,
+        565,
+        515,
+        565
+      ],
+      "id": "1bdf1e0273e9256e"
+    },
+    {
+      "net": "GPIO17_ESR_PULSE",
+      "line": [
+        250,
+        555,
+        330,
+        555
+      ],
+      "id": "3e0fe5fdef4e77ef"
+    },
+    {
+      "net": "GPIO32_LC_FREQ",
+      "line": [
+        755,
+        450,
+        680,
+        450
+      ],
+      "id": "00adcbe07c5e78de"
+    },
+    {
+      "net": "GPIO32_LC_FREQ",
+      "line": [
+        810,
+        600,
+        834,
+        600
+      ],
+      "id": "28aa7720ebed7e95"
+    },
+    {
+      "net": "TEST_X",
+      "line": [
+        399,
+        295,
+        375,
+        295
+      ],
+      "id": "e800ef5b04f870c4"
+    },
+    {
+      "net": "TEST_X",
+      "line": [
+        399,
+        360,
+        375,
+        360
+      ],
+      "id": "52ad92fad3b09b4e"
+    },
+    {
+      "net": "TEST_X",
+      "line": [
+        399,
+        425,
+        375,
+        425
+      ],
+      "id": "6d4989cfec40b9b1"
+    },
+    {
+      "net": "TEST_X",
+      "line": [
+        399,
+        490,
+        375,
+        490
+      ],
+      "id": "ca114ba6b52193d3"
+    },
+    {
+      "net": "TEST_X",
+      "line": [
+        370,
+        555,
+        394,
+        555
+      ],
+      "id": "716581880cb5c39a"
+    },
+    {
+      "net": "TEST_X",
+      "line": [
+        399,
+        230,
+        375,
+        230
+      ],
+      "id": "a18c5a2e72da5cdc"
+    },
+    {
+      "net": "TEST_X",
+      "line": [
+        535,
+        494,
+        535,
+        470
+      ],
+      "id": "ca6f8bb0c9f40222"
+    },
+    {
+      "net": "TEST_X",
+      "line": [
+        520,
+        355,
+        480,
+        355
+      ],
+      "id": "1a33ae4752018f1f"
+    },
+    {
+      "net": "TEST_X",
+      "line": [
+        75,
+        315,
+        51,
+        315
+      ],
+      "id": "1fc67249ca162c07"
+    },
+    {
+      "net": "TEST_X",
+      "line": [
+        701,
+        410,
+        755,
+        410
+      ],
+      "id": "16d67191b6e12328"
+    },
+    {
+      "net": "GND",
+      "line": [
+        520,
+        345,
+        480,
+        345
+      ],
+      "id": "44664bee85e50e8e"
+    },
+    {
+      "net": "GND",
+      "line": [
+        535,
+        406,
+        535,
+        430
+      ],
+      "id": "bf52e56c766faae3"
+    },
+    {
+      "net": "GND",
+      "line": [
+        555,
+        600,
+        579,
+        600
+      ],
+      "id": "6f4944d860cbbd08"
+    },
+    {
+      "net": "GND",
+      "line": [
+        75,
+        325,
+        51,
+        325
+      ],
+      "id": "1ba9f1cd04cde45f"
+    },
+    {
+      "net": "GND",
+      "line": [
+        75,
+        345,
+        51,
+        345
+      ],
+      "id": "342cc6d13416e1ed"
+    },
+    {
+      "net": "GND",
+      "line": [
+        701,
+        400,
+        755,
+        400
+      ],
+      "id": "3e22dfc5597d1fb5"
+    },
+    {
+      "net": "GND",
+      "line": [
+        835,
+        400,
+        859,
+        400
+      ],
+      "id": "1408727ae81b3625"
+    },
+    {
+      "net": "GND",
+      "line": [
+        835,
+        410,
+        859,
+        410
+      ],
+      "id": "42d45f8a58871b3b"
+    },
+    {
+      "net": "GND",
+      "line": [
+        235,
+        195,
+        195,
+        195
+      ],
+      "id": "076da6781a221402"
+    },
+    {
+      "net": "GND",
+      "line": [
+        579,
+        645,
+        555,
+        645
+      ],
+      "id": "f771047ee3045074"
+    },
+    {
+      "net": "GND",
+      "line": [
+        579,
+        720,
+        555,
+        720
+      ],
+      "id": "2d382d8e5c87b89a"
+    },
+    {
+      "net": "GND",
+      "line": [
+        555,
+        565,
+        579,
+        565
+      ],
+      "id": "6eb40bad1af638d3"
+    },
+    {
+      "net": "3V3",
+      "line": [
+        195,
+        325,
+        219,
+        325
+      ],
+      "id": "30d5ada838f210f1"
+    },
+    {
+      "net": "3V3",
+      "line": [
+        835,
+        450,
+        859,
+        450
+      ],
+      "id": "601d75e654b43eaf"
+    },
+    {
+      "net": "3V3",
+      "line": [
+        235,
+        185,
+        195,
+        185
+      ],
+      "id": "098dc3d52a195021"
+    },
+    {
+      "net": "3V3",
+      "line": [
+        451,
+        530,
+        515,
+        530
+      ],
+      "id": "738562827f891a92"
+    },
+    {
+      "net": "3V3",
+      "line": [
+        701,
+        600,
+        770,
+        600
+      ],
+      "id": "bdac3870e2fa24ee"
+    },
+    {
+      "net": "I2C_SDA",
+      "line": [
+        235,
+        165,
+        195,
+        165
+      ],
+      "id": "0614acc1b84abd5b"
+    },
+    {
+      "net": "I2C_SDA",
+      "line": [
+        195,
+        335,
+        219,
+        335
+      ],
+      "id": "eeffc1039c162294"
+    },
+    {
+      "net": "I2C_SCL",
+      "line": [
+        195,
+        345,
+        219,
+        345
+      ],
+      "id": "6ad33e4c0b92869d"
+    },
+    {
+      "net": "LM393_VREF",
+      "line": [
+        555,
+        530,
+        579,
+        530
+      ],
+      "id": "ae139f6a27227b59"
+    },
+    {
+      "net": "LM393_VREF",
+      "line": [
+        451,
+        600,
+        515,
+        600
+      ],
+      "id": "0172d56bc9bbd0bb"
+    },
+    {
+      "net": "LM393_VREF",
+      "line": [
+        755,
+        420,
+        680,
+        420
+      ],
+      "id": "891424de3728d4b5"
+    },
+    {
+      "net": "CREF_RELAYED",
+      "line": [
+        515,
+        645,
+        450,
+        645
+      ],
+      "id": "5281632f892a258a"
+    },
+    {
+      "net": "LREF_RELAYED",
+      "line": [
+        515,
+        720,
+        450,
+        720
+      ],
+      "id": "5eefe6610aa1aa39"
+    },
+    {
+      "net": "GND",
+      "line": [
+        75,
+        305,
+        51,
+        305
+      ],
+      "id": "9b4df0b068ebd40d"
+    },
+    {
+      "net": "ESP32_EN",
+      "line": [
+        375,
+        265,
+        399,
+        265
+      ],
+      "id": "05bd7301f0105961"
+    },
+    {
+      "net": "ESP32_EN",
+      "line": [
+        10,
+        750,
+        100,
+        750
+      ],
+      "id": "12f168b26b3bde06"
+    },
+    {
+      "net": "GPIO34_ADC_IN",
+      "line": [
+        10,
+        720,
+        100,
+        720
+      ],
+      "id": "d78c10116d5351dd"
+    },
+    {
+      "net": "GPIO32_LC_FREQ",
+      "line": [
+        100,
+        700,
+        10,
+        700
+      ],
+      "id": "723d96d4963c09c7"
+    },
+    {
+      "net": "GPIO25_R1M",
+      "line": [
+        100,
+        680,
+        10,
+        680
+      ],
+      "id": "f514a593fdc0a5ee"
+    },
+    {
+      "net": "GPIO26_R100K",
+      "line": [
+        100,
+        670,
+        10,
+        670
+      ],
+      "id": "c32623c383ec0523"
+    },
+    {
+      "net": "GPIO27_R10K",
+      "line": [
+        100,
+        660,
+        10,
+        660
+      ],
+      "id": "a7a8f742abe2f797"
+    },
+    {
+      "net": "GPIO14_R1K",
+      "line": [
+        100,
+        650,
+        10,
+        650
+      ],
+      "id": "c74dc219847fa7cd"
+    },
+    {
+      "net": "GND",
+      "line": [
+        100,
+        620,
+        10,
+        620
+      ],
+      "id": "93f428a00566a7c7"
+    },
+    {
+      "net": "GND",
+      "line": [
+        170,
+        580,
+        170,
+        540
+      ],
+      "id": "87995fbdce6cefc9"
+    },
+    {
+      "net": "3V3",
+      "line": [
+        256,
+        610,
+        220,
+        610
+      ],
+      "id": "eae18e31f2105f83"
+    },
+    {
+      "net": "GND",
+      "line": [
+        256,
+        620,
+        220,
+        620
+      ],
+      "id": "ff576cfb9bc72001"
+    },
+    {
+      "net": "GPIO16_DISCHARGE",
+      "line": [
+        256,
+        660,
+        220,
+        660
+      ],
+      "id": "4304bc93e728613e"
+    },
+    {
+      "net": "GPIO17_ESR_PULSE",
+      "line": [
+        256,
+        670,
+        220,
+        670
+      ],
+      "id": "4eb8153de501d892"
+    },
+    {
+      "net": "GPIO18_RELAY_CREF_IN1",
+      "line": [
+        256,
+        690,
+        220,
+        690
+      ],
+      "id": "af27c4ec178e453e"
+    },
+    {
+      "net": "GPIO19_RELAY_LREF_IN2",
+      "line": [
+        256,
+        700,
+        220,
+        700
+      ],
+      "id": "54294e83ea8453b7"
+    },
+    {
+      "net": "I2C_SDA",
+      "line": [
+        256,
+        710,
+        220,
+        710
+      ],
+      "id": "b7c62e9e3dcca393"
+    },
+    {
+      "net": "I2C_SCL",
+      "line": [
+        256,
+        740,
+        220,
+        740
+      ],
+      "id": "ac67c3b71d77d023"
+    },
+    {
+      "net": "5V_RELAY_MODULE",
+      "line": [
+        100,
+        610,
+        10,
+        610
+      ],
+      "id": "96b5d927575d584c"
+    },
+    {
+      "net": "GPIO19_RELAY_LREF_IN2",
+      "line": [
+        680,
+        515,
+        770,
+        515
+      ],
+      "id": "ef571e6bec48e1b5"
+    },
+    {
+      "net": "GPIO18_RELAY_CREF_IN1",
+      "line": [
+        859,
+        515,
+        810,
+        515
+      ],
+      "id": "1916d79a9a57d9fb"
+    },
+    {
+      "net": "GND",
+      "line": [
+        859,
+        525,
+        810,
+        525
+      ],
+      "id": "de7b2d01ff401ffd"
+    },
+    {
+      "net": "5V_RELAY_MODULE",
+      "line": [
+        859,
+        535,
+        810,
+        535
+      ],
+      "id": "2f421999f5404de6"
+    },
+    {
+      "net": "TEST_X",
+      "line": [
+        700,
+        650,
+        770,
+        650
+      ],
+      "id": "8f15ba47fff8bf5f"
+    },
+    {
+      "net": "CREF_RELAYED",
+      "line": [
+        700,
+        640,
+        770,
+        640
+      ],
+      "id": "70f0ade8245a8141"
+    },
+    {
+      "net": "TEST_X",
+      "line": [
+        700,
+        725,
+        770,
+        725
+      ],
+      "id": "7c1891cce225733d"
+    },
+    {
+      "net": "LREF_RELAYED",
+      "line": [
+        700,
+        715,
+        770,
+        715
+      ],
+      "id": "4f154cdcf63903a5"
+    },
+    {
+      "net": "3V3",
+      "line": [
+        251,
+        265,
+        335,
+        265
+      ],
+      "id": "466a152d662f3336"
+    },
+    {
+      "net": "GPIO27_R10K",
+      "line": [
+        335,
+        360,
+        250,
+        360
+      ],
+      "id": "44283d9c9b48ec6a"
+    },
+    {
+      "net": "GPIO34_ADC_IN",
+      "line": [
+        335,
+        230,
+        250,
+        230
+      ],
+      "id": "cdee9b55218ffcd1"
+    },
+    {
+      "net": "I2C_SCL",
+      "line": [
+        235,
+        175,
+        195,
+        175
+      ],
+      "id": "0a07ad7249014cf9"
+    }
+  ],
+  "nets": {
+    "TEST_X": [
+      "R1.2",
+      "R3.2",
+      "R4.2",
+      "R5.2",
+      "Q1.3(D)",
+      "J1.1",
+      "R2.2",
+      "R9.2",
+      "U3.4(AIN0)",
+      "U4.3",
+      "J4.2",
+      "J5.2"
+    ],
+    "GPIO14_R1K": [
+      "R1.1",
+      "U2.11(D14)"
+    ],
+    "GPIO26_R100K": [
+      "R3.1",
+      "U2.9(D26)"
+    ],
+    "GPIO25_R1M": [
+      "R4.1",
+      "U2.8(D25)"
+    ],
+    "GPIO17_ESR_PULSE": [
+      "R5.1",
+      "U2.29(TX2)"
+    ],
+    "GPIO16_DISCHARGE": [
+      "Q1.1(G)",
+      "R10.1",
+      "U2.28(RX2)"
+    ],
+    "GND": [
+      "Q1.2(S)",
+      "J1.2",
+      "C1.2",
+      "L1.2",
+      "J2.1",
+      "R7.2",
+      "R10.2",
+      "U3.5(AIN1)",
+      "U3.3(GND)",
+      "U3.1(ADDR)",
+      "U4.6",
+      "U4.5",
+      "U4.4(GND)",
+      "U2.14(GND)",
+      "U2.19(GND)",
+      "U2.24(GND)",
+      "J3.5"
+    ],
+    "CREF_RELAYED": [
+      "C1.1",
+      "J4.3"
+    ],
+    "LREF_RELAYED": [
+      "L1.1",
+      "J5.3"
+    ],
+    "GPIO27_R10K": [
+      "R2.1",
+      "U2.10(D27)"
+    ],
+    "3V3": [
+      "J2.2",
+      "R6.1",
+      "R8.1",
+      "U3.8(VDD)",
+      "U4.8(VDD)",
+      "R11.1",
+      "U2.23(3V3)"
+    ],
+    "I2C_SCL": [
+      "J2.3",
+      "U3.10(SCL)",
+      "U2.36(D22)"
+    ],
+    "I2C_SDA": [
+      "J2.4",
+      "U3.9(SDA)",
+      "U2.33(D21)"
+    ],
+    "LM393_VREF": [
+      "R6.2",
+      "R7.1",
+      "U4.2"
+    ],
+    "GPIO32_LC_FREQ": [
+      "R8.2",
+      "U4.1",
+      "U2.6(D32)"
+    ],
+    "GPIO34_ADC_IN": [
+      "R9.1",
+      "U2.4(D34)"
+    ],
+    "ESP32_EN": [
+      "R11.2",
+      "U2.1(EN)"
+    ],
+    "5V_RELAY_MODULE": [
+      "U2.15(VIN)",
+      "J3.6"
+    ],
+    "GPIO18_RELAY_CREF_IN1": [
+      "U2.31(D18)",
+      "J3.4"
+    ],
+    "GPIO19_RELAY_LREF_IN2": [
+      "U2.32(D19)",
+      "J3.3"
+    ]
+  }
+}

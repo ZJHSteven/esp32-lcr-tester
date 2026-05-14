@@ -1,10 +1,10 @@
 # 项目状态快照（保持短小：建议 <= 200~400 行）
 
 ## 当前结论（必须最新）
-- 现状：正式原理图已接好面包板；10kΩ、220Ω 能被识别为电阻；100nF～110nF 电容经 RC 计时修复后，`c` 可测到约 `0.102uF`，`x` 可自动识别为 `CAPACITOR` 约 `0.098uF`；LC 线路仍无 GPIO32 方波。最新 `g/u` 实测说明 GPIO17 脉冲能把 TEST_X 打到高电平，LM393/GPIO32 能看到一次阈值翻转，但 Lref 吸合后 TEST_X 没有被 1mH 电感直流低阻钳到低电平，优先怀疑 Lref 继电器触点/电感/GND/节点接线并未真实接入。
+- 现状：正式原理图已接好面包板；10kΩ、220Ω 能被识别为电阻；100nF～110nF 电容经 RC 计时修复后，`c` 可测到约 `0.102uF`，`x` 可自动识别为 `CAPACITOR` 约 `0.098uF`；LC 线路仍无可用 GPIO32 方波。已新增 `docs/perfboard/` 74x31 洞洞板第一版施工图，用于把当前面包板连接迁移到双面镀锡洞洞板。
 - 已完成：GPIO34 ADC、电阻分压主干、GPIO16 放电 MOS 基础控制、GPIO17 ESR 脉冲安全态、GPIO18/19 继电器安全态、串口开路自检。
-- 正在做：收敛 LC/Lref 支路无频率问题；RC 支路已经由 `z/c` 实测证明可工作；当前先确认 Lref/Cref 继电器触点和标准件是否真的接入 TEST_X，再判断敲钟法是否还能继续。
-- 下一步：用万用表或新增诊断继续查 Lref：吸合时量 TEST_X 到 GND 是否约等于电感直流电阻、量继电器 COM-NO 是否闭合、量 Lref 另一端是否到 GND；同时给 Cref 支路补类似直流/RC 接入诊断。
+- 正在做：把面包板线束迁移到 74x31 洞洞板。洞洞板图按模块/插件施工处理，默认使用插件电阻、端子、排针、LM393 DIP8 或 SOP8 转 DIP 转接板、AO3400A SOT23 转接板；U3 ADS1115 作为可选模块区。
+- 下一步：按 `docs/perfboard/perfboard-wiring.md` 先焊 GND/3V3/TEST_X 母线，再逐网焊接和蜂鸣档复核；若实物 ESP32 开发板或模块排针尺寸和图中假设不同，先改 `tools/generate_perfboard_layout.mjs` 的孔位再重新生成图纸。
 
 ## 关键决策与理由（防止“吃书”）
 - 决策A：第一天只做电阻分压，不接 OLED、不做自动档位。（原因：先验证最核心的 ADC + 参考电阻测量链路。）
@@ -72,6 +72,8 @@
 - WiFi STA 实测闭环：电脑当前连接 `张家赫的iPhone` 2.4GHz WPA2 热点后，ESP32 成功以 STA 模式加入同一网络，串口 `w` 输出 `web_status | mode=STA | ip=172.20.10.11`。电脑端 HTTP 实测 `/api/status` 返回 `stationConnected=true`，`/api/measure/identify` 返回 `CAPACITOR 0.09029uF status=ok`，随后 `/api/records` 能读回该记录，说明“网页按钮等价串口命令 + 最近 5 次记录”后端闭环已通。
 - OLED 显示骨架：新增 `display_ui.h/.cpp`，按最终方案使用 GPIO21/GPIO22 I2C，自动探测 SSD1306 常见地址 `0x3C/0x3D`；启动后显示 WiFi/IP，每次 `recordsAdd()` 后刷新最近 5 次记录，串口 `b` 可打印 OLED 状态并手动刷新。`platformio.ini` 已加入 Adafruit SSD1306/GFX 依赖，`pio run` 通过，当前依赖解析为 `Adafruit SSD1306 2.5.16`、`Adafruit GFX Library 1.12.6`。
 - OLED 实物验证：上传 OLED 版固件后，串口 `b` 返回 `oled_status | ready=true | address=0x3C`，说明 ESP32 已经在 GPIO21/GPIO22 I2C 总线上找到 SSD1306。随后 HTTP `/api/measure/identify` 返回 `CAPACITOR 0.09021uF status=ok`，`/api/records` 能读回记录；固件路径上 `recordsAdd()` 已触发 OLED 最近记录刷新。
+- 洞洞板布局输出：新增 `tools/generate_perfboard_layout.mjs`，从 EasyEDA bridge 导出当前原理图网络快照，并生成 `docs/perfboard/perfboard-layout.html`、顶面 SVG、底面镜像 SVG、孔位 CSV、施工说明和 `easyeda-net-export.json`。
+- 洞洞板布局校验：当前按 74x31 孔坐标生成 80 个元件/端子引脚，80 个唯一孔位；自动检查结果为无重复占孔、无越界孔位。第一版布局把 ESP32 DevKit 放左侧，电阻/TEST_X 小信号区放中间，LM393/Vref 放右中，继电器逻辑端和触点端放右侧。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。
