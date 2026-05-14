@@ -1,4 +1,5 @@
 #include "serial_console.h"
+#include "hardware_diagnostic.h"
 #include "hardware_control.h"
 #include "identify.h"
 #include "measure_capacitor.h"
@@ -36,6 +37,9 @@ void printConsoleHelp() {
   Serial.println(F("  x : full auto identify R/C/L according to final plan"));
   Serial.println(F("  l : measure inductor by LC frequency, Cref relay"));
   Serial.println(F("  k : measure small capacitor by LC frequency, Lref relay"));
+  Serial.println(F("  t : relay actuation diagnostic, Cref/Lref active windows"));
+  Serial.println(F("  y : LC input GPIO32 level diagnostic"));
+  Serial.println(F("  z : RC charge waveform diagnostic, GPIO26 + 100k"));
   Serial.println(F("  e : ESR trend pulse test"));
   Serial.println(F("  q : print latest 5 records"));
   Serial.println(F("  w : print WiFi/Web API status"));
@@ -97,6 +101,15 @@ void handleSerialConsole() {
       const MeasurementResult result = measureSmallCapacitorWithLref();
       recordsAdd(result);
       printMeasurementResult(result);
+    } else if (command == 't' || command == 'T') {
+      autoResistancePrintEnabled = false;
+      runRelayActuationDiagnostic();
+    } else if (command == 'y' || command == 'Y') {
+      autoResistancePrintEnabled = false;
+      runLcInputLevelDiagnostic();
+    } else if (command == 'z' || command == 'Z') {
+      autoResistancePrintEnabled = false;
+      runRcChargeWaveformDiagnostic();
     } else if (command == 'e' || command == 'E') {
       autoResistancePrintEnabled = false;
       const MeasurementResult result = measureEsrTrend();

@@ -1,0 +1,165 @@
+#include "hardware_diagnostic.h"
+#include "adc_reader.h"
+#include "config.h"
+#include "hardware_control.h"
+
+/*
+  文件作用：
+  - 这里实现 bring-up 专用硬件诊断命令。
+  - 当前 110nF 电容和 10mH 电感都没有得到 LC 频率，说明问题很可能在硬件动作链路：
+    继电器是否吸合、标准 L/C 是否接入、LC 是否起振、LM393 是否输出方波、GPIO32 是否收到方波。
+  - 这些函数会输出非常直白的串口日志，方便一边看串口一边用万用表/示波器/耳朵确认。
+*/
+
+/*
+  打印一个继电器控制脚当前的逻辑状态。
+  输入：
+  - label：人能看懂的继电器名字。
+  - pin：对应 ESP32 控制脚。
+  输出：串口文本。
+  核心逻辑：
+  - digitalRead 只能说明 ESP32 这一侧的逻辑电平，不能证明继电器触点真的闭合。
+  - 所以后续仍然要用万用表量继电器触点 COM-NO 是否导通，或听继电器是否有“咔哒”声。
+*/
+static void printRelayControlLevel(const char *label, uint8_t pin) {
+  Serial.print(F("relay_diag | "));
+  Serial.print(label);
+  Serial.print(F(" | gpio="));
+  Serial.print(pin);
+  Serial.print(F(" | level="));
+  Serial.print(digitalRead(pin));
+  Serial.print(F(" | active_level="));
+  Serial.println(RELAY_ACTIVE_LEVEL ? 1 : 0);
+}
+
+/*
+  继电器动作诊断。
+  输入：无。
+  输出：串口文本。
+  操作方法：
+  - 发送命令后，程序会依次吸合 Cref 继电器和 Lref 继电器，每路保持 2 秒。
+  - 这 2 秒内可以听继电器是否有声音，也可以用万用表量对应触点是否导通。
+  - 如果 GPIO 电平变化了但继电器没动作，优先查继电器模块 VCC/GND/JD-VCC/IN 极性。
+*/
+void runRelayActuationDiagnostic() {
+  Serial.println();
+  Serial.println(F("=== Relay actuation diagnostic ==="));
+  Serial.println(F("Watch relay click or measure COM-NO continuity during each 2s window."));
+
+  setAllHardwareIdle();
+  delay(200);
+
+  Serial.println(F("relay_diag | CREF relay should be ACTIVE for 2s"));
+  setCrefRelay(true);
+  delay(50);
+  printRelayControlLevel("CREF", PIN_RELAY_CREF);
+  delay(2000);
+  setRelaysIdle();
+  Serial.println(F("relay_diag | CREF relay back to idle"));
+  delay(600);
+
+  Serial.println(F("relay_diag | LREF relay should be ACTIVE for 2s"));
+  setLrefRelay(true);
+  delay(50);
+  printRelayControlLevel("LREF", PIN_RELAY_LREF);
+  delay(2000);
+  setRelaysIdle();
+  Serial.println(F("relay_diag | LREF relay back to idle"));
+
+  setAllHardwareIdle();
+  Serial.println(F("relay_diag_done | hardware=idle"));
+  Serial.println();
+}
+
+/*
+  GPIO32 频率输入电平诊断。
+  输入：无。
+  输出：串口文本。
+  核心逻辑：
+  - 快速读取 GPIO32 的数字电平，统计高电平样本、低电平样本和跳变次数。
+  - 如果 LC 正在振荡且 LM393 输出到了 GPIO32，通常应该能看到 transitions > 0。
+  - 如果 high_samples 或 low_samples 一边倒，说明 GPIO32 可能被固定在高/低电平，或者根本没有方波。
+*/
+void runLcInputLevelDiagnostic() {
+  Serial.println();
+  Serial.println(F("=== LC input level diagnostic on GPIO32 ==="));
+  Serial.println(F("Expected with oscillator running: transitions should be greater than 0."));
+
+  setLcFrequencyInputIdle();
+
+  uint16_t highSamples = 0;
+  uint16_t lowSamples = 0;
+  uint16_t transitions = 0;
+  int previousLevel = digitalRead(PIN_LC_FREQ_INPUT);
+
+  for (uint16_t i = 0; i < 1000; i++) {
+    const int level = digitalRead(PIN_LC_FREQ_INPUT);
+    if (level == HIGH) {
+      highSamples++;
+    } else {
+      lowSamples++;
+    }
+    if (level != previousLevel) {
+      transitions++;
+      previousLevel = level;
+    }
+    delayMicroseconds(200);
+  }
+
+  Serial.print(F("lc_input_diag | high_samples="));
+  Serial.print(highSamples);
+  Serial.print(F(" | low_samples="));
+  Serial.print(lowSamples);
+  Serial.print(F(" | transitions="));
+  Serial.print(transitions);
+  Serial.print(F(" | final_level="));
+  Serial.println(previousLevel);
+  Serial.println();
+}
+
+/*
+  RC 充电波形诊断。
+  输入：无。
+  输出：串口文本。
+  核心逻辑：
+  - 先用 GPIO16 放电，再启用 GPIO26 + 100kΩ 给 TEST_X 充电。
+  - 打印 0ms、1ms、2ms、5ms、10ms、20ms、50ms、100ms 的 TEST_X 电压。
+  - 110nF 电容用 100kΩ 充电时，理论时间常数约 11ms；
+    如果 0ms 或 1ms 就直接到 3V，说明电容没有真实挂在 TEST_X-GND 上，或充电支路没有经过电容形成 RC。
+*/
+void runRcChargeWaveformDiagnostic() {
+  const uint16_t sampleTimesMs[] = {0, 1, 2, 5, 10, 20, 50, 100};
+
+  Serial.println();
+  Serial.println(F("=== RC charge waveform diagnostic: GPIO26 + 100k -> TEST_X ==="));
+  Serial.println(F("For 100nF~110nF, voltage should rise over about 10ms, not instantly at 0ms."));
+
+  disableAllReferenceRanges();
+  setDischargeMos(true);
+  delay(CAP_AUTO_DISCHARGE_MS);
+  setDischargeMos(false);
+  delay(20);
+
+  const uint16_t startMv = readAdcMilliVoltsFast();
+  Serial.print(F("rc_wave | after_discharge_mv="));
+  Serial.println(startMv);
+
+  enableReferenceRange(RANGE_100K);
+  const uint32_t startUs = micros();
+
+  for (uint8_t i = 0; i < sizeof(sampleTimesMs) / sizeof(sampleTimesMs[0]); i++) {
+    const uint32_t targetUs = static_cast<uint32_t>(sampleTimesMs[i]) * 1000UL;
+    while (micros() - startUs < targetUs) {
+      delayMicroseconds(50);
+    }
+
+    Serial.print(F("rc_wave | t_ms="));
+    Serial.print(sampleTimesMs[i]);
+    Serial.print(F(" | mv="));
+    Serial.println(readAdcMilliVoltsFast());
+  }
+
+  setAllHardwareIdle();
+  Serial.println(F("rc_wave_done | hardware=idle"));
+  Serial.println();
+}
