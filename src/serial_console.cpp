@@ -48,6 +48,7 @@ void printConsoleHelp() {
   Serial.println(F("  u : Lref DC clamp diagnostic, verify Lref relay really pulls TEST_X through inductor"));
   Serial.println(F("  z : RC charge waveform diagnostic, GPIO26 + 100k"));
   Serial.println(F("  v : calibrate RC open voltage, keep TEST_X empty"));
+  Serial.println(F("  n : calibrate RC open capacitance offset, keep TEST_X empty"));
   Serial.println(F("  e : ESR trend pulse test"));
   Serial.println(F("  q : print latest 5 records"));
   Serial.println(F("  b : refresh OLED latest records / print OLED status"));
@@ -136,6 +137,9 @@ void handleSerialConsole() {
     } else if (command == 'v' || command == 'V') {
       autoResistancePrintEnabled = false;
       calibrateRcOpenVoltage();
+    } else if (command == 'n' || command == 'N') {
+      autoResistancePrintEnabled = false;
+      calibrateRcOpenCapacitanceOffset();
     } else if (command == 'e' || command == 'E') {
       autoResistancePrintEnabled = false;
       const MeasurementResult result = measureEsrTrend();

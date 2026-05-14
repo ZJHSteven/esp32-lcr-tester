@@ -11,6 +11,7 @@
 */
 
 static float rcAdcFullScaleMilliVolts = DEFAULT_RC_ADC_FULL_SCALE_MV;
+static float rcOpenCapacitanceOffsetUf = 0.0f;
 
 /*
   读取当前 RC 电容测量使用的 ADC 高端校准值。
@@ -23,6 +24,19 @@ static float rcAdcFullScaleMilliVolts = DEFAULT_RC_ADC_FULL_SCALE_MV;
 */
 float getRcAdcFullScaleMilliVolts() {
   return rcAdcFullScaleMilliVolts;
+}
+
+/*
+  读取当前 RC 电容零点补偿值。
+  输入：无。
+  输出：空接时测到的等效电容，单位 uF。
+  背景：
+  - 当前 AD9833/74HC14/面包板前端即使断掉明显的 100nF 和 Rdrive 支路，
+    TEST_X 上仍可能有几十 nF 级别的等效寄生电容。
+  - 如果不扣掉这个零点，自动识别会把空接误判成小电容。
+*/
+float getRcOpenCapacitanceOffsetUf() {
+  return rcOpenCapacitanceOffsetUf;
 }
 
 /*
@@ -71,19 +85,17 @@ static uint16_t dischargeTestNodeBeforeCapTest() {
 }
 
 /*
-  执行 100kΩ RC 充电测电容。
-  输入：无。
-  输出：串口文本。
-  接线要求：
-  - 电容一端接 TEST_X，另一端接 GND。
-  - 如果是电解电容，负极必须接 GND。
+  执行一次原始 RC 电容测量。
+  输入：
+  - timeoutUs：超时时间。
+  - subtractOpenOffset：true 表示从结果里扣掉空接零点。
+  输出：MeasurementResult。
   核心逻辑：
-  - 先自动放电。
-  - 放电合格后，GPIO26 通过 100kΩ 给电容充电。
-  - 记录达到 63.2% * 3.3V 的时间。
-  - C = t / R。
+  - 这个函数是 RC 测量的底层实现。
+  - 校准空接零点时必须拿“原始值”，不能再扣自己；
+    正常测 DUT 时才扣掉 rcOpenCapacitanceOffsetUf。
 */
-MeasurementResult measureCapacitanceWithRc100kResult(uint32_t timeoutUs) {
+static MeasurementResult measureCapacitanceWithRc100kInternal(uint32_t timeoutUs, bool subtractOpenOffset) {
   Serial.println(F("cap_rc_start | connect capacitor between TEST_X and GND"));
 
   MeasurementResult result = makeEmptyResult(ComponentType::Capacitor, "unknown");
@@ -104,7 +116,9 @@ MeasurementResult measureCapacitanceWithRc100kResult(uint32_t timeoutUs) {
   Serial.print(targetMv, 1);
   Serial.print(F(" | full_scale_mv="));
   Serial.print(fullScaleMv, 1);
-  Serial.print(F(" | start_mv="));
+  Serial.print(F(" | open_offset="));
+  Serial.print(rcOpenCapacitanceOffsetUf, 6);
+  Serial.print(F("uF | start_mv="));
   Serial.println(afterDischargeMv);
 
   const uint32_t startUs = micros();
@@ -118,18 +132,28 @@ MeasurementResult measureCapacitanceWithRc100kResult(uint32_t timeoutUs) {
 
     if (currentMv >= targetMv) {
       const float elapsedSeconds = elapsedUs / 1000000.0f;
-      const float capacitanceFarad = elapsedSeconds / R_100K_OHM;
-      const float capacitanceMicroFarad = capacitanceFarad * 1000000.0f;
+      const float rawCapacitanceFarad = elapsedSeconds / R_100K_OHM;
+      const float rawCapacitanceMicroFarad = rawCapacitanceFarad * 1000000.0f;
+      float correctedCapacitanceMicroFarad = rawCapacitanceMicroFarad;
+
+      if (subtractOpenOffset) {
+        correctedCapacitanceMicroFarad -= rcOpenCapacitanceOffsetUf;
+        if (correctedCapacitanceMicroFarad < 0.0f) {
+          correctedCapacitanceMicroFarad = 0.0f;
+        }
+      }
 
       Serial.print(F("cap_status=ok | elapsed_ms="));
       Serial.print(elapsedUs / 1000.0f, 2);
       Serial.print(F(" | final_mv="));
       Serial.print(currentMv);
-      Serial.print(F(" | C="));
-      Serial.print(capacitanceMicroFarad, 3);
+      Serial.print(F(" | C_raw="));
+      Serial.print(rawCapacitanceMicroFarad, 6);
+      Serial.print(F("uF | C="));
+      Serial.print(correctedCapacitanceMicroFarad, 6);
       Serial.println(F("uF"));
       setAllHardwareIdle();
-      result.value = capacitanceMicroFarad;
+      result.value = correctedCapacitanceMicroFarad;
       result.unit = "uF";
       result.status = "ok";
       return result;
@@ -144,16 +168,57 @@ MeasurementResult measureCapacitanceWithRc100kResult(uint32_t timeoutUs) {
   Serial.println(currentMv);
   setAllHardwareIdle();
 
-  // 自动识别会先用 3 秒短探测，避免开路或异常状态让用户等很久。
-  // 但大电容的正常充电本来就很慢：100uF 通过 100kΩ 充电，到 63.2% 大约需要 10 秒。
-  // 所以“3 秒没到目标电压”不能一律当失败；如果电压已经明显上升，
-  // 说明 DUT 很可能是大电容，应让自动识别重新跑一次完整 35 秒 RC 测量。
   if (currentMv > afterDischargeMv + CAP_RC_PROBE_SLOW_RISE_MV) {
     result.status = "slow_charge_detected";
   } else {
     result.status = "timeout_or_no_capacitance";
   }
   return result;
+}
+
+/*
+  校准 RC 空接电容零点。
+  输入：无，要求 TEST_X 当前空接，不接 DUT。
+  输出：串口日志，并保存 rcOpenCapacitanceOffsetUf。
+  核心逻辑：
+  - 空接时跑一次短 RC 测量。
+  - 如果空接能测出 0.0868uF，后续 DUT 测量统一扣掉 0.0868uF。
+  - 这是软件补偿，不等于硬件修好；硬件仍应尽量断开 LC 前端、缩短 TEST_X、减少寄生。
+*/
+void calibrateRcOpenCapacitanceOffset() {
+  Serial.println(F("rc_open_cap_cal_start | keep TEST_X empty/open"));
+
+  const MeasurementResult raw = measureCapacitanceWithRc100kInternal(1000000UL, false);
+  if (strcmp(raw.status, "ok") == 0) {
+    rcOpenCapacitanceOffsetUf = raw.value;
+    Serial.print(F("rc_open_cap_cal | saved_open_offset="));
+    Serial.print(rcOpenCapacitanceOffsetUf, 6);
+    Serial.println(F("uF"));
+  } else {
+    rcOpenCapacitanceOffsetUf = 0.0f;
+    Serial.print(F("rc_open_cap_cal | failed_status="));
+    Serial.print(raw.status);
+    Serial.println(F(" | saved_open_offset=0.000000uF"));
+  }
+
+  Serial.println(F("rc_open_cap_cal_done"));
+}
+
+/*
+  执行 100kΩ RC 充电测电容。
+  输入：无。
+  输出：串口文本。
+  接线要求：
+  - 电容一端接 TEST_X，另一端接 GND。
+  - 如果是电解电容，负极必须接 GND。
+  核心逻辑：
+  - 先自动放电。
+  - 放电合格后，GPIO26 通过 100kΩ 给电容充电。
+  - 记录达到 63.2% * 3.3V 的时间。
+  - C = t / R。
+*/
+MeasurementResult measureCapacitanceWithRc100kResult(uint32_t timeoutUs) {
+  return measureCapacitanceWithRc100kInternal(timeoutUs, true);
 }
 
 MeasurementResult measureCapacitanceWithRc100kResult() {

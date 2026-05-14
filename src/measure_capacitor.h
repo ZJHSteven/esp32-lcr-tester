@@ -13,4 +13,6 @@ void measureCapacitanceWithRc100k();
 MeasurementResult measureCapacitanceWithRc100kResult();
 MeasurementResult measureCapacitanceWithRc100kResult(uint32_t timeoutUs);
 float getRcAdcFullScaleMilliVolts();
+float getRcOpenCapacitanceOffsetUf();
 void calibrateRcOpenVoltage();
+void calibrateRcOpenCapacitanceOffset();
