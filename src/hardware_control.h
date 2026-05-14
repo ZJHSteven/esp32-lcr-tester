@@ -31,6 +31,7 @@ void initializeHardwarePins();
 void setAllHardwareIdle();
 void disableAllReferenceRanges();
 void enableReferenceRange(const RefRange &range);
+void enableReferenceRangeNoSettle(const RefRange &range);
 void setDischargeMos(bool enabled);
 void setEsrPulseHighZ();
 void setEsrPulseLevel(bool highLevel);

@@ -41,6 +41,8 @@
 - 110nF 电容实测：旧 `x` 流程在 R1M/R10K/R1K 都高电平后返回 `OPEN`；手动发送 `k` 后输出 `lc_frequency | pulses=0 | frequency=0.00Hz | status=no_frequency`，说明 LC 小电容代码路径已执行，但 GPIO32 没收到振荡方波。
 - 本轮软件修复：`x` 的直流开路确认只作为“直流像开路”，后续会继续尝试 RC/LC；只有 RC/LC 都失败后才返回 `OPEN | status=open_after_dc_rc_lc_checks`。
 - 新增硬件诊断命令：`t` 依次吸合 Cref/Lref 继电器；`y` 统计 GPIO32 高低电平和跳变；`z` 打印 GPIO26 + 100kΩ 的 RC 充电波形采样点。
+- 硬件诊断实测：`t` 显示 GPIO18/GPIO19 可被拉到 active low，但这只能证明 ESP32 控制脚动作，仍需听继电器或量触点确认吸合；`y` 输出 `high_samples=0 low_samples=1000 transitions=0`，说明 GPIO32 当前没有收到 LC/LM393 方波；`l/k` 仍为 `no_frequency`。
+- 发现并修复 RC 计时 bug：原 `enableReferenceRange()` 会等待 80ms 再返回，导致 `c/z` 在开始计时前已把 100nF～1uF 电容充了一大截；已新增 `enableReferenceRangeNoSettle()`，RC 测量从 GPIO26 输出 HIGH 的瞬间开始计时。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。

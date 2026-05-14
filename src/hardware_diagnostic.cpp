@@ -144,8 +144,8 @@ void runRcChargeWaveformDiagnostic() {
   Serial.print(F("rc_wave | after_discharge_mv="));
   Serial.println(startMv);
 
-  enableReferenceRange(RANGE_100K);
   const uint32_t startUs = micros();
+  enableReferenceRangeNoSettle(RANGE_100K);
 
   for (uint8_t i = 0; i < sizeof(sampleTimesMs) / sizeof(sampleTimesMs[0]); i++) {
     const uint32_t targetUs = static_cast<uint32_t>(sampleTimesMs[i]) * 1000UL;

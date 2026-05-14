@@ -61,9 +61,8 @@ MeasurementResult measureCapacitanceWithRc100kResult(uint32_t timeoutUs) {
   Serial.print(F(" | start_mv="));
   Serial.println(afterDischargeMv);
 
-  enableReferenceRange(RANGE_100K);
-
   const uint32_t startUs = micros();
+  enableReferenceRangeNoSettle(RANGE_100K);
   uint32_t elapsedUs = 0;
   uint16_t currentMv = 0;
 

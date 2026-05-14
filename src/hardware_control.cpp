@@ -97,6 +97,22 @@ void enableReferenceRange(const RefRange &range) {
 }
 
 /*
+  立即启用一个参考电阻档位，不做稳定等待。
+  输入：range，要启用的参考档。
+  输出：无。
+  核心逻辑：
+  - 普通电阻测量需要等待 TEST_X 稳定，所以使用 enableReferenceRange()。
+  - RC 电容测量正好相反：我们要从 GPIO 输出 HIGH 的瞬间开始计时。
+  - 如果这里错误地等待 80ms，100nF～1uF 这类电容会在计时前已经充了一大截，
+    最终电容值会严重偏小，甚至看起来像“瞬间充满”。
+*/
+void enableReferenceRangeNoSettle(const RefRange &range) {
+  disableAllReferenceRanges();
+  digitalWrite(range.pin, HIGH);
+  pinMode(range.pin, OUTPUT);
+}
+
+/*
   控制 TEST_X 放电 MOS。
   输入：enabled，true 表示打开 MOS 放电，false 表示关闭 MOS。
   输出：无。
