@@ -16,9 +16,19 @@
 - [x] 在诊断模块中增加开路自检命令，逐档验证 `TEST_X` 开路时不会被短路或异常拉低。
 - [x] 在测量模块中重写电阻分档测量，适配 ESP32 ADC 11dB 档开路时可能接近 3.1V 上限的现实。
 - [x] 在电容模块中优先使用 GPIO16 自动放电，再用 GPIO26/100kΩ 做 RC 充电。
-- [ ] 构建固件，确保语法和依赖通过。
-- [ ] 上传到已连接 ESP32。
-- [ ] 串口监视器先验证开路自检，再决定下一步接 1k/10k 电阻或电容。
+- [x] 构建固件，确保语法和依赖通过。
+- [x] 上传到已连接 ESP32。
+- [x] 串口监视器先验证开路自检，再决定下一步接 1k/10k 电阻或电容。
+
+## 本轮开路自检结果
+- 构建命令：`%USERPROFILE%\.platformio\penv\Scripts\pio.exe run`，结果通过。
+- 上传命令：`%USERPROFILE%\.platformio\penv\Scripts\pio.exe run -t upload --upload-port COM8`，结果通过。
+- 串口开路命令：`o`。
+- `R1M`：`raw=3972`，`mv_cal=3051mV`，状态 `open_or_above_range`。
+- `R100K`：`raw=4095`，`mv_cal=3113mV`，状态 `open_or_above_range`。
+- `R10K`：`raw=4095`，`mv_cal=3113mV`，状态 `open_or_above_range`。
+- `R1K`：`raw=4095`，`mv_cal=3113mV`，状态 `open_or_above_range`。
+- 结论：当前 `TEST_X` 开路状态正常，没有看到短路、放电 MOS 误导通、继电器误接入或参考支路异常拉低。
 
 ## 验收标准
 - `pio run` 构建通过。
