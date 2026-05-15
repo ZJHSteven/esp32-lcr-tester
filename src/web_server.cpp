@@ -28,6 +28,7 @@
 static WebServer server(80);
 static bool webServerStarted = false;
 static bool stationConnected = false;
+static bool routesRegistered = false;
 
 static void sendCorsHeaders() {
   server.sendHeader("Access-Control-Allow-Origin", "*");
@@ -51,7 +52,9 @@ static String ipToString(const IPAddress &ip) {
 
 String webStatusJson() {
   String json = "{";
-  json += "\"stationConnected\":";
+  json += "\"webServerStarted\":";
+  json += webServerStarted ? "true" : "false";
+  json += ",\"stationConnected\":";
   json += stationConnected ? "true" : "false";
   json += ",\"wifiMode\":\"";
   json += stationConnected ? "STA" : "AP";
@@ -112,6 +115,10 @@ static void handleRecords() {
 }
 
 static void registerRoutes() {
+  if (routesRegistered) {
+    return;
+  }
+
   server.on("/api/status", HTTP_OPTIONS, handleOptions);
   server.on("/api/measure/identify", HTTP_OPTIONS, handleOptions);
   server.on("/api/measure/resistor", HTTP_OPTIONS, handleOptions);
@@ -129,6 +136,7 @@ static void registerRoutes() {
   server.on("/api/measure/small-capacitor", HTTP_GET, handleSmallCapacitor);
   server.on("/api/measure/esr", HTTP_GET, handleEsr);
   server.on("/api/records", HTTP_GET, handleRecords);
+  routesRegistered = true;
 }
 
 static bool connectStationWifi() {
@@ -161,6 +169,19 @@ static void startFallbackAp() {
 }
 
 void initializeWebServer() {
+  WiFi.mode(WIFI_OFF);
+  webServerStarted = false;
+  stationConnected = false;
+  Serial.println(F("web_status | disabled_on_boot | send w to start WiFi/Web"));
+  displayShowNetworkStatus("OFF", "serial-only");
+}
+
+void startWebServerOnDemand() {
+  if (webServerStarted) {
+    printWebStatus();
+    return;
+  }
+
   if (!connectStationWifi()) {
     Serial.println(F("wifi_sta_unavailable | starting fallback AP"));
     startFallbackAp();
@@ -179,6 +200,12 @@ void handleWebServer() {
 }
 
 void printWebStatus() {
+  if (!webServerStarted) {
+    Serial.println(F("web_status | mode=OFF | ip=none | send w to start WiFi/Web"));
+    displayShowNetworkStatus("OFF", "serial-only");
+    return;
+  }
+
   const String mode = stationConnected ? "STA" : "AP";
   const String ip = stationConnected ? ipToString(WiFi.localIP()) : ipToString(WiFi.softAPIP());
 

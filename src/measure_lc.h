@@ -23,6 +23,7 @@ struct FrequencyResult {
 
 FrequencyResult measureLcFrequency();
 void runPhaseOpenCircuitBringup();
+void runPhaseDigitalInputDiagnostic();
 MeasurementResult measureInductorWithCref();
 MeasurementResult measureSmallCapacitorWithLref();
 void printFrequencyResult(const FrequencyResult &result);

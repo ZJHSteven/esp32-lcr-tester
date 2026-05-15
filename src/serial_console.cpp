@@ -119,6 +119,7 @@ void printConsoleHelp() {
   Serial.println(F("  k : measure small capacitor by LC frequency, Lref relay"));
   Serial.println(F("  i : AD9833 standalone 1kHz sine output, PGA=68, stays on until s"));
   Serial.println(F("  2 : AD9833 PGA amplitude sweep 0..255 step 16, 1kHz, 1s per step"));
+  Serial.println(F("  3 : REF/SENSE direct GPIO diagnostic, 1k/5k/10k/50k, no relay"));
   Serial.println(F("  f : AD9833/74HC14/MCPWM phase bring-up, no relay, keep TEST_X open"));
   Serial.println(F("  g : ringdown experiment, ESR pulse knocks Lref + DUT capacitor"));
   Serial.println(F("  t : relay actuation diagnostic, Cref/Lref active windows"));
@@ -131,7 +132,7 @@ void printConsoleHelp() {
   Serial.println(F("  e : ESR trend pulse test"));
   Serial.println(F("  q : print latest 5 records"));
   Serial.println(F("  b : refresh OLED latest records / print OLED status"));
-  Serial.println(F("  w : print WiFi/Web API status"));
+  Serial.println(F("  w : start WiFi/Web on demand, then print API status"));
   Serial.println(F("  m : enable periodic auto resistor print"));
   Serial.println(F("  p : pause periodic print and set hardware idle"));
   Serial.println(F("  c : capacitor RC test, auto discharge by GPIO16 then charge by 100k"));
@@ -196,6 +197,9 @@ void handleSerialConsole() {
     } else if (command == '2') {
       autoResistancePrintEnabled = false;
       runAd9833StandalonePgaSweep();
+    } else if (command == '3') {
+      autoResistancePrintEnabled = false;
+      runPhaseDigitalInputDiagnostic();
     } else if (command == 'f' || command == 'F') {
       autoResistancePrintEnabled = false;
       runPhaseOpenCircuitBringup();
@@ -236,7 +240,7 @@ void handleSerialConsole() {
       printDisplayStatus();
       displayShowRecords();
     } else if (command == 'w' || command == 'W') {
-      printWebStatus();
+      startWebServerOnDemand();
     } else if (command == 'm' || command == 'M') {
       autoResistancePrintEnabled = true;
       Serial.println(F("auto_resistance_print=enabled"));

@@ -83,6 +83,13 @@ constexpr uint8_t PGA_BRINGUP_VALUES[] = {
   255,
 };
 
+constexpr float PHASE_INPUT_DIAG_HZ[] = {
+  1000.0f,
+  5000.0f,
+  10000.0f,
+  50000.0f,
+};
+
 /*
   用普通 digitalRead 轮询 REF/SENSE 两路数字输入。
   输入：无。
@@ -153,6 +160,58 @@ static void printPhaseGpioLevelSummary(const char *label, float frequencyHz, con
   Serial.print(summary.senseLow);
   Serial.print(F(" | sense_transitions="));
   Serial.println(summary.senseTransitions);
+}
+
+/*
+  测一个数字输入脚的高/低脉宽。
+  输入：
+  - pin：要测试的 ESP32 GPIO。
+  - highLevel：true 表示测 HIGH 脉宽，false 表示测 LOW 脉宽。
+  输出：脉宽，单位微秒；如果超时没有等到该电平脉冲，返回 0。
+  背景：
+  - `digitalRead()` 计数可以说明采样窗口内有没有高低变化；
+  - `pulseIn()` 更直观：如果 GPIO 上真有 1kHz 方波，应能看到几百微秒级高/低脉宽。
+  - 这一步仍然不依赖 MCPWM Capture，用来把问题和 MCPWM 配置隔离开。
+*/
+static unsigned long measurePhaseInputPulse(uint8_t pin, bool highLevel) {
+  constexpr unsigned long PULSE_TIMEOUT_US = 100000UL;
+  return pulseIn(pin, highLevel ? HIGH : LOW, PULSE_TIMEOUT_US);
+}
+
+/*
+  打印 REF/SENSE 两路在 ESP32 引脚处的直接数字诊断。
+  输入：
+  - frequencyHz：AD9833 当前设定频率。
+  输出：串口日志。
+  核心逻辑：
+  - 先用普通 GPIO 轮询统计高低样本和跳变；
+  - 再用 pulseIn 分别测 REF/SENSE 的高电平和低电平脉宽；
+  - 如果示波器在 74HC14 输出脚有方波，但这里仍全高、脉宽为 0，
+    说明 ESP32 GPIO32/GPIO35 看到的不是同一个节点，或者对应线/引脚映射有问题。
+*/
+static void printPhaseInputDirectDiagnostic(float frequencyHz) {
+  const PhaseGpioLevelSummary levels = samplePhaseGpioLevels();
+  printPhaseGpioLevelSummary("input_direct", frequencyHz, levels);
+
+  const unsigned long refHighUs = measurePhaseInputPulse(PIN_PHASE_REF_CAPTURE, true);
+  const unsigned long refLowUs = measurePhaseInputPulse(PIN_PHASE_REF_CAPTURE, false);
+  const unsigned long senseHighUs = measurePhaseInputPulse(PIN_PHASE_SENSE_CAPTURE, true);
+  const unsigned long senseLowUs = measurePhaseInputPulse(PIN_PHASE_SENSE_CAPTURE, false);
+
+  Serial.print(F("phase_input_pulse | set_f="));
+  Serial.print(frequencyHz, 2);
+  Serial.print(F("Hz | ref_high_us="));
+  Serial.print(refHighUs);
+  Serial.print(F(" | ref_low_us="));
+  Serial.print(refLowUs);
+  Serial.print(F(" | sense_high_us="));
+  Serial.print(senseHighUs);
+  Serial.print(F(" | sense_low_us="));
+  Serial.print(senseLowUs);
+  Serial.print(F(" | ref_gpio="));
+  Serial.print(PIN_PHASE_REF_CAPTURE);
+  Serial.print(F(" | sense_gpio="));
+  Serial.println(PIN_PHASE_SENSE_CAPTURE);
 }
 
 /*
@@ -366,6 +425,40 @@ void runPhaseOpenCircuitBringup() {
   } else {
     Serial.println(F("phase_open_done | if both channels are ok, next step is direct-through calibration then load sweep"));
   }
+
+  ad9833DisableOutput();
+  setAllHardwareIdle();
+  Serial.println();
+}
+
+/*
+  REF/SENSE 数字输入链路诊断。
+  输入：无。
+  输出：串口日志。
+  操作要求：
+  - 用示波器同时确认 74HC14 的 REF_OUT/SENSE_OUT 是否真的接到 ESP32 GPIO32/GPIO35。
+  - 本命令不吸合 Lref/Cref，不做 LC 计算，只让 AD9833 输出几个固定频率。
+  - 如果本命令在 1kHz 也读不到跳变，就不要继续调扫频算法，应先核对 GPIO 线。
+*/
+void runPhaseDigitalInputDiagnostic() {
+  Serial.println();
+  Serial.println(F("=== REF/SENSE direct ESP32 GPIO diagnostic ==="));
+  Serial.println(F("No relay. PGA raw=255. Check GPIO32 REF and GPIO35 SENSE with digitalRead + pulseIn."));
+
+  setAllHardwareIdle();
+  pinMode(PIN_PHASE_REF_CAPTURE, INPUT);
+  pinMode(PIN_PHASE_SENSE_CAPTURE, INPUT);
+  ad9833SetPgaRaw(255);
+
+  for (uint8_t i = 0; i < sizeof(PHASE_INPUT_DIAG_HZ) / sizeof(PHASE_INPUT_DIAG_HZ[0]); i++) {
+    const float frequencyHz = PHASE_INPUT_DIAG_HZ[i];
+    ad9833SetSineFrequency(frequencyHz);
+    delay(30);
+    printPhaseInputDirectDiagnostic(frequencyHz);
+  }
+
+  const PhaseCaptureSample sample = samplePhaseAtFrequency(1000.0f, 200);
+  printPhaseCaptureSample("input_direct_mcpwm_1k", sample);
 
   ad9833DisableOutput();
   setAllHardwareIdle();

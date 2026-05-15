@@ -40,7 +40,8 @@ static void setReferenceHighZ(uint8_t pin) {
 */
 void initializeHardwarePins() {
   pinMode(PIN_ADC_TEST_X, INPUT);
-  pinMode(PIN_LC_FREQ_INPUT, INPUT);
+  pinMode(PIN_PHASE_REF_CAPTURE, INPUT);
+  pinMode(PIN_PHASE_SENSE_CAPTURE, INPUT);
 
   analogReadResolution(12);
   analogSetPinAttenuation(PIN_ADC_TEST_X, ADC_11db);
@@ -222,7 +223,8 @@ void setLrefRelay(bool enabled) {
   - 这里保持普通输入，不启用内部上拉，避免影响外部比较器输出。
 */
 void setLcFrequencyInputIdle() {
-  pinMode(PIN_LC_FREQ_INPUT, INPUT);
+  pinMode(PIN_PHASE_REF_CAPTURE, INPUT);
+  pinMode(PIN_PHASE_SENSE_CAPTURE, INPUT);
 }
 
 /*

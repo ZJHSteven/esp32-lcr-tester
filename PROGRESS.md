@@ -86,6 +86,9 @@
 - 新硬件问题补充：用户继续实测发现 TEST_X 空接时 RC 电容可读到约 `0.197μF`，再并入 `100nF` 外部电容时结果整体约增加 `100nF`。这符合 `SENSE 100nF 耦合电容` 加上经 AD9833/Rdrive/REF 前端耦合进来的板载电容被 RC 法计入的现象。结论：LC 相位前端不能常挂 TEST_X，必须只在 LC 模式接入。
 - AD9833 独立输出诊断：新增串口 `i` 命令，运行后 `PGA_OUT` 持续输出 1kHz 正弦，PGA raw 固定为旧 `signal-gen` 默认值 68；串口 `s`/`p` 会同时让 AD9833 回 RESET。验证：`pio run` 通过，`pio run -t upload --upload-port COM8` 烧录成功。
 - AD9833 PGA 扫幅诊断：新增串口 `2` 命令，运行后 1kHz 正弦保持输出，PGA raw 依次为 `0,16,32,...,240,255`，每档停 1 秒，最后保持 255 输出；用于示波器观察 `PGA_OUT` 峰峰值是否随数字电位器档位变化。验证：`pio run` 通过，`pio run -t upload --upload-port COM8` 烧录成功。
+- REF/SENSE GPIO 直读诊断：新增串口 `3` 命令，固定 PGA raw=255，依次输出 1k/5k/10k/50k，并用 `digitalRead + pulseIn` 直接检测 GPIO32/GPIO35 是否收到 74HC14 方波；用于区分“示波器输出点有方波但 ESP32 没接到”和“MCPWM Capture 配置问题”。
+- WiFi/Web 启动策略调整：开机默认不连接 WiFi、不启动 AP、不启动 HTTP 服务，只打印 `web_status | disabled_on_boot`；串口 `w` 第一次调用时才启动 STA 或 fallback AP，避免串口硬件 bring-up 每次复位都被 WiFi 连接等待阻塞。
+- 串口回归实测：开机现在直接打印 `web_status | disabled_on_boot | send w to start WiFi/Web` 和帮助菜单，不再等待 WiFi 连接；`3` 命令在 1k/5k/10k/50k 下均显示 `ref_high=4000 ref_low=0 sense_high=4000 sense_low=0`、`pulseIn` 高低脉宽全为 0、MCPWM `ref_events=0 sense_events=0`。结论：示波器已看到的 74HC14 方波尚未到达 ESP32 GPIO32/GPIO35，优先查 REF_OUT/SENSE_OUT 到开发板对应 GPIO 的线和实际引脚编号。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。

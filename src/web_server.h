@@ -9,7 +9,7 @@
 */
 
 void initializeWebServer();
+void startWebServerOnDemand();
 void handleWebServer();
 void printWebStatus();
 String webStatusJson();
-
