@@ -22,6 +22,36 @@
 static bool autoResistancePrintEnabled = false;
 
 /*
+  AD9833 独立正弦输出诊断。
+  输入：无。
+  输出：串口文本，同时让 AD9833 持续输出 1kHz 正弦。
+  核心逻辑：
+  - 这条命令只验证 AD9833 模块本体和它的 SPI 控制线，不依赖 74HC14、MCPWM、继电器或 TEST_X。
+  - 先调用 setAllHardwareIdle()，确保参考电阻、放电 MOS、ESR 脉冲、继电器都不干扰当前实验。
+  - PGA/数字电位器使用去年 signal-gen 项目的默认值 68，便于和旧成功工程对照。
+  - 输出保持打开，方便示波器持续观察；需要停止时发送 s 命令。
+*/
+static void runAd9833StandaloneSineOutput() {
+  constexpr uint8_t STANDALONE_PGA_RAW = 68;
+  constexpr float STANDALONE_SINE_HZ = 1000.0f;
+
+  setAllHardwareIdle();
+  ad9833SetPgaRaw(STANDALONE_PGA_RAW);
+  ad9833SetSineFrequency(STANDALONE_SINE_HZ);
+
+  Serial.println(F("ad9833_standalone_sine_start"));
+  Serial.println(F("  scope_probe=PGA_OUT"));
+  Serial.println(F("  scope_ground=ESP32_GND_or_AD9833_GND"));
+  Serial.println(F("  expected_wave=sine"));
+  Serial.print(F("  frequency_hz="));
+  Serial.println(STANDALONE_SINE_HZ, 2);
+  Serial.print(F("  pga_raw="));
+  Serial.println(STANDALONE_PGA_RAW);
+  Serial.println(F("  stop_command=s"));
+  printAd9833Status();
+}
+
+/*
   打印帮助信息。
   输入：无。
   输出：串口文本。
@@ -40,6 +70,7 @@ void printConsoleHelp() {
   Serial.println(F("  x : full auto identify R/C/L according to final plan"));
   Serial.println(F("  l : measure inductor by LC frequency, Cref relay"));
   Serial.println(F("  k : measure small capacitor by LC frequency, Lref relay"));
+  Serial.println(F("  i : AD9833 standalone 1kHz sine output, PGA=68, stays on until s"));
   Serial.println(F("  f : AD9833/74HC14/MCPWM phase bring-up, no relay, keep TEST_X open"));
   Serial.println(F("  g : ringdown experiment, ESR pulse knocks Lref + DUT capacitor"));
   Serial.println(F("  t : relay actuation diagnostic, Cref/Lref active windows"));
@@ -111,6 +142,9 @@ void handleSerialConsole() {
       const MeasurementResult result = measureSmallCapacitorWithLref();
       recordsAdd(result);
       printMeasurementResult(result);
+    } else if (command == 'i' || command == 'I') {
+      autoResistancePrintEnabled = false;
+      runAd9833StandaloneSineOutput();
     } else if (command == 'f' || command == 'F') {
       autoResistancePrintEnabled = false;
       runPhaseOpenCircuitBringup();
@@ -157,8 +191,9 @@ void handleSerialConsole() {
       Serial.println(F("auto_resistance_print=enabled"));
     } else if (command == 'p' || command == 'P') {
       autoResistancePrintEnabled = false;
+      ad9833DisableOutput();
       setAllHardwareIdle();
-      Serial.println(F("auto_resistance_print=paused | hardware=idle"));
+      Serial.println(F("auto_resistance_print=paused | hardware=idle | ad9833=reset"));
     } else if (command == 'c' || command == 'C') {
       autoResistancePrintEnabled = false;
       MeasurementResult result = measureCapacitanceWithRc100kResult();
@@ -171,8 +206,9 @@ void handleSerialConsole() {
       printMeasurementResult(result);
     } else if (command == 's' || command == 'S') {
       autoResistancePrintEnabled = false;
+      ad9833DisableOutput();
       setAllHardwareIdle();
-      Serial.println(F("hardware=idle"));
+      Serial.println(F("hardware=idle | ad9833=reset"));
     } else if (command == '\r' || command == '\n' || command == ' ') {
       // 串口监视器常常自动追加换行或空格；这些字符不代表真实命令，直接忽略。
     } else {
