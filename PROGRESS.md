@@ -1,10 +1,10 @@
 # 项目状态快照（保持短小：建议 <= 200~400 行）
 
 ## 当前结论（必须最新）
-- 现状：正式技术方案已升级为 AD9833 扫频相位法：电感/小电容不再以旧 LC 自激/PCNT 作为主线，而是由 AD9833 主动扫频、74HC14 双通道整形、ESP32 MCPWM Capture 双通道捕获 REF/SENSE 相位差并寻找谐振点。旧原理图图片已从时间戳截图改名为 `docs/旧原理图.png`，等待后续放入新版原理图。
-- 已完成：GPIO34 ADC、电阻分压主干、GPIO16 放电 MOS 基础控制、GPIO17 ESR 脉冲安全态、GPIO18/19 继电器安全态、Web/OLED 记录显示、AD9833 控制骨架、MCPWM Capture 双通道相位捕获骨架、串口 `f` 开路相位链路诊断、串口 `i` AD9833 独立 1kHz 正弦输出诊断。
-- 正在做：AD9833 + 74HC14 新 LC 链路 bring-up。当前先单独验证 AD9833 本体输出；`i` 命令会关闭其它测量支路，设置 PGA raw=68，并持续输出 1kHz 正弦到 PGA_OUT；`2` 命令会以 1kHz 从 PGA raw=0 到 255 做幅度阶梯扫描。
-- 下一步：示波器先看 AD9833 `PGA_OUT-GND` 是否有 1kHz 正弦；若无波形，再看 `GPIO5 CLK`、`GPIO13 FSY`、`GPIO23 DAT` 是否有写入脉冲；若有波形，再继续接 REF/SENSE 的 74HC14 阈值链路。
+- 现状：AD9833/PGA 输出和 74HC14 整形链路已被实测打通；用户给 74HC14 输出加 10k 下拉后，GPIO32/GPIO35 普通 `digitalRead + pulseIn` 能读到 REF/SENSE 方波。当前卡点转为“相位捕获与谐振候选筛选”：MCPWM Capture 旧 API 在当前 Arduino/ESP32 环境里仍收不到稳定事件，代码已加 GPIO 轮询 fallback 作为诊断手段，但它只能用于 bring-up，不能当最终高精度相位测量。
+- 已完成：GPIO34 ADC、电阻分压主干、GPIO16 放电 MOS 基础控制、GPIO17 ESR 脉冲安全态、GPIO18/19 继电器安全态、Web/OLED 记录显示、AD9833 控制骨架、MCPWM Capture 双通道相位捕获骨架、串口 `i/2/3/4` AD9833/REF/SENSE 诊断、WiFi/Web 按需启动、LC 扫频 GPIO 轮询 fallback。
+- 正在做：AD9833 + 74HC14 新 LC 链路 bring-up。`l` 电感通路现在打印每个扫频点按 `Cref=100nF` 反推的 `L_from_set`，方便人工判断候选；`k` 小电容通路在相位长期贴近 180 度时不再伪造电容值，会返回 `phase_locked_but_no_clear_resonance`。
+- 下一步：不要再只看最终 `measurement.value`，先看 `l/k` 中每个频点的 `phase_gpio_diag`、`phase_capture` 和 `phase_candidate_l`。若 1mH 电感用 `Cref=100nF`，理论谐振约 `15.9kHz`；10mH 约 `5.03kHz`。如果候选点系统性偏 1.4 倍，应复核算法；如果所有按频点换算都偏 0.5 倍，应优先实测 Cref 是否真为 100nF。
 
 ## 关键决策与理由（防止“吃书”）
 - 决策A：第一天只做电阻分压，不接 OLED、不做自动档位。（原因：先验证最核心的 ADC + 参考电阻测量链路。）
@@ -25,6 +25,8 @@
 - 决策P：LM393 不作为高频相位主链路，74HC14 作为第一版整形器件。（原因：LM393 传播延迟量级对 500kHz 相位测量太大；74HC14 两路同片同级整形更容易做固定延迟校准。）
 - 决策Q：AD9833 注入支路必须可断开，不能永久 10kΩ 直连 TEST_X。（原因：2026-05-15 实测 `o` 开路自检被 AD9833/PGA 直流路径拉低到约 2.0V～2.7V，RESET 也不能真正高阻，软件无法补偿这个未知低阻源。）
 - 决策R：SENSE 相位采样耦合电容也必须可断开，不能永久接在 TEST_X 上。（原因：2026-05-15 用户实测空接能测到约 0.197μF，外接 100nF 后整体约再增加 100nF；这说明 RC 法正在测“板载耦合电容 + DUT”，不是单纯软件零点偏移。）
+- 决策S：当前 GPIO 轮询相位只作为诊断 fallback，不作为最终测量方案。（原因：实测同一频点相位会在不同轮次出现较大跳变，例如 5kHz 曾出现接近 0 度也曾贴近 180 度；轮询法受中断、串口和 `digitalRead` 延迟影响，不能替代硬件捕获。）
+- 决策T：LC 扫频在没有清晰谐振特征时必须返回候选不足状态，不能把启发式频点伪装成正式 L/C 值。（原因：小电容通路曾被高频偶发边沿和低频锁定区误导，输出过 4.3nF、37nF、450nF 等明显不可信值。）
 
 ## 最新实测记录
 - 串口设备：`COM8`，识别为 CH340 USB-SERIAL。
@@ -89,6 +91,11 @@
 - REF/SENSE GPIO 直读诊断：新增串口 `3` 命令，固定 PGA raw=255，依次输出 1k/5k/10k/50k，并用 `digitalRead + pulseIn` 直接检测 GPIO32/GPIO35 是否收到 74HC14 方波；用于区分“示波器输出点有方波但 ESP32 没接到”和“MCPWM Capture 配置问题”。
 - WiFi/Web 启动策略调整：开机默认不连接 WiFi、不启动 AP、不启动 HTTP 服务，只打印 `web_status | disabled_on_boot`；串口 `w` 第一次调用时才启动 STA 或 fallback AP，避免串口硬件 bring-up 每次复位都被 WiFi 连接等待阻塞。
 - 串口回归实测：开机现在直接打印 `web_status | disabled_on_boot | send w to start WiFi/Web` 和帮助菜单，不再等待 WiFi 连接；`3` 命令在 1k/5k/10k/50k 下均显示 `ref_high=4000 ref_low=0 sense_high=4000 sense_low=0`、`pulseIn` 高低脉宽全为 0、MCPWM `ref_events=0 sense_events=0`。结论：示波器已看到的 74HC14 方波尚未到达 ESP32 GPIO32/GPIO35，优先查 REF_OUT/SENSE_OUT 到开发板对应 GPIO 的线和实际引脚编号。
+- 74HC14 输出下拉修复：用户发现 74HC14 输出低电平漂在约 1.8V，ESP32 会一直读高；给 74HC14 输出端加 10k 下拉到 GND 后，串口 `3` 在 1k/5k/10k/50k 能读到 REF/SENSE 高低样本和脉宽，证明 AD9833、PGA、74HC14、GPIO32/GPIO35 基本输入链路已通。
+- 新增 `4` 命令：吸合 Lref 后只做 REF/SENSE GPIO 诊断，不计算电容。实测 Lref 接入时 10k/15k/22k 仍能看到 REF/SENSE 翻转，高频端 SENSE 会逐渐全高，说明硬件链路有频率相关响应。
+- MCPWM 当前问题：普通 GPIO 诊断能看到翻转，但 MCPWM Capture 仍可能 0 事件；代码已在采样前重新绑定 GPIO matrix，并增加 `ok_polling` fallback。后续要么继续修 MCPWM/RMT 硬件捕获，要么把轮询诊断仅保留为调试日志。
+- 小电容扫频结果：GPIO 轮询 fallback 能让 `k` 输出有效点，但启发式候选不稳定，曾从 4.3nF、37nF 到 450nF 漂移；当前已在相位锁定但无清晰谐振时返回 `phase_locked_but_no_clear_resonance`，避免伪造正式值。
+- 电感扫频结果：`l` 已加密 3.3k~27k 低频点，并打印 `phase_candidate_l`。实测 10mH + 100nF 场景里，`5000Hz` 对应 `L_from_set=10.132mH`，符合理论；1mH + 100nF 理论应在 `15.9kHz` 附近。当前最终筛选仍不稳定，日志应优先用于人工判断候选，不应盲信单行最终值。
 
 ## 常见坑 / 复现方法
 - 坑1：GPIO34 只能输入，不能输出；只能接 TEST_X 做 ADC 采样。

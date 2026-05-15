@@ -120,6 +120,7 @@ void printConsoleHelp() {
   Serial.println(F("  i : AD9833 standalone 1kHz sine output, PGA=68, stays on until s"));
   Serial.println(F("  2 : AD9833 PGA amplitude sweep 0..255 step 16, 1kHz, 1s per step"));
   Serial.println(F("  3 : REF/SENSE direct GPIO diagnostic, 1k/5k/10k/50k, no relay"));
+  Serial.println(F("  4 : REF/SENSE GPIO diagnostic with Lref relay active"));
   Serial.println(F("  f : AD9833/74HC14/MCPWM phase bring-up, no relay, keep TEST_X open"));
   Serial.println(F("  g : ringdown experiment, ESR pulse knocks Lref + DUT capacitor"));
   Serial.println(F("  t : relay actuation diagnostic, Cref/Lref active windows"));
@@ -200,6 +201,9 @@ void handleSerialConsole() {
     } else if (command == '3') {
       autoResistancePrintEnabled = false;
       runPhaseDigitalInputDiagnostic();
+    } else if (command == '4') {
+      autoResistancePrintEnabled = false;
+      runPhaseLrefInputDiagnostic();
     } else if (command == 'f' || command == 'F') {
       autoResistancePrintEnabled = false;
       runPhaseOpenCircuitBringup();

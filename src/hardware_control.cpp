@@ -64,7 +64,10 @@ void setAllHardwareIdle() {
   setDischargeMos(false);
   setEsrPulseHighZ();
   setRelaysIdle();
-  setLcFrequencyInputIdle();
+  // 不在这里重设 REF/SENSE 的 pinMode。
+  // 原因：GPIO32/GPIO35 还会被 MCPWM Capture 通过 GPIO matrix 绑定为捕获输入；
+  // 如果每次进入安全态都 pinMode(INPUT)，可能把已经配置好的 MCPWM 输入映射冲掉。
+  // 真正需要普通数字输入诊断时，诊断函数会自己 pinMode；正式相位采样前也会重新绑定 MCPWM。
 }
 
 /*

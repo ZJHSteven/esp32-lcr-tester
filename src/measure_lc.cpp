@@ -14,8 +14,26 @@
   - 当前版本先把链路跑通和日志做清楚：只要 REF/SENSE 任一路没有边沿，就直接报出原因。
 */
 
+enum class PhaseSweepStrategy {
+  PhaseClosestToZero,
+  StablePhaseClosestToZero,
+  SenseLockedQuadrature,
+  SenseStrongestLowPulse,
+  LowestStableLock,
+};
+
+struct PhaseGpioLevelSummary {
+  uint16_t refHigh;
+  uint16_t refLow;
+  uint16_t refTransitions;
+  uint16_t senseHigh;
+  uint16_t senseLow;
+  uint16_t senseTransitions;
+};
+
 struct PhaseSweepPoint {
   float setFrequencyHz;
+  PhaseGpioLevelSummary gpio;
   PhaseCaptureSample phase;
 };
 
@@ -28,21 +46,21 @@ struct PhaseSweepResult {
   const char *status;
 };
 
-struct PhaseGpioLevelSummary {
-  uint16_t refHigh;
-  uint16_t refLow;
-  uint16_t refTransitions;
-  uint16_t senseHigh;
-  uint16_t senseLow;
-  uint16_t senseTransitions;
-};
-
 constexpr float INDUCTOR_SWEEP_HZ[] = {
+  3300.0f,
+  3900.0f,
+  4700.0f,
   5000.0f,
+  5600.0f,
+  6800.0f,
   7000.0f,
+  8200.0f,
   10000.0f,
+  12000.0f,
   15000.0f,
+  18000.0f,
   22000.0f,
+  27000.0f,
   33000.0f,
   47000.0f,
   68000.0f,
@@ -52,19 +70,35 @@ constexpr float INDUCTOR_SWEEP_HZ[] = {
 };
 
 constexpr float SMALL_CAP_SWEEP_HZ[] = {
-  10000.0f,
-  15000.0f,
-  22000.0f,
-  33000.0f,
-  47000.0f,
-  68000.0f,
-  100000.0f,
-  150000.0f,
-  220000.0f,
-  330000.0f,
-  470000.0f,
-  680000.0f,
+  900000.0f,
   800000.0f,
+  680000.0f,
+  560000.0f,
+  470000.0f,
+  390000.0f,
+  330000.0f,
+  270000.0f,
+  220000.0f,
+  150000.0f,
+  100000.0f,
+  68000.0f,
+  47000.0f,
+  33000.0f,
+  22000.0f,
+  15000.0f,
+  10000.0f,
+};
+
+constexpr float SMALL_CAP_LOW_SWEEP_HZ[] = {
+  10000.0f,
+  8200.0f,
+  6800.0f,
+  5600.0f,
+  4700.0f,
+  3900.0f,
+  3300.0f,
+  2700.0f,
+  2200.0f,
 };
 
 constexpr float OPEN_BRINGUP_HZ[] = {
@@ -319,7 +353,7 @@ static PhaseCaptureSample runOnePhasePoint(const char *label, float frequencyHz)
   - 只有当有效点足够多，并且相位在扫频范围内出现明显变化，才认为“可能有可找的相位特征”。
   - 即便如此，当前仍输出 `phase_sweep_candidate`，而不是假装已经完成高精度 L/C 测量。
 */
-static PhaseSweepResult summarizePhaseSweep(const PhaseSweepPoint *points, uint8_t count) {
+static PhaseSweepResult summarizePhaseSweep(const PhaseSweepPoint *points, uint8_t count, PhaseSweepStrategy strategy) {
   PhaseSweepResult result = {};
   result.bestFrequencyHz = 0.0f;
   result.bestPhaseAbsDeg = 9999.0f;
@@ -327,6 +361,7 @@ static PhaseSweepResult summarizePhaseSweep(const PhaseSweepPoint *points, uint8
 
   float minPhase = 9999.0f;
   float maxPhase = -9999.0f;
+  float bestSenseLockScore = -9999.0f;
 
   for (uint8_t i = 0; i < count; i++) {
     const PhaseCaptureSample sample = points[i].phase;
@@ -342,10 +377,80 @@ static PhaseSweepResult summarizePhaseSweep(const PhaseSweepPoint *points, uint8
       maxPhase = sample.phaseDeg;
     }
 
-    const float phaseAbs = fabs(sample.phaseDeg);
-    if (phaseAbs < result.bestPhaseAbsDeg) {
-      result.bestPhaseAbsDeg = phaseAbs;
-      result.bestFrequencyHz = points[i].setFrequencyHz;
+    if (strategy == PhaseSweepStrategy::PhaseClosestToZero) {
+      const float phaseAbs = fabs(sample.phaseDeg);
+      if (phaseAbs < result.bestPhaseAbsDeg) {
+        result.bestPhaseAbsDeg = phaseAbs;
+        result.bestFrequencyHz = points[i].setFrequencyHz;
+      }
+    } else if (strategy == PhaseSweepStrategy::StablePhaseClosestToZero) {
+      const PhaseGpioLevelSummary gpio = points[i].gpio;
+      const float smallerEvents = static_cast<float>(sample.refEvents < sample.senseEvents ? sample.refEvents : sample.senseEvents);
+      const float largerEvents = static_cast<float>(sample.refEvents > sample.senseEvents ? sample.refEvents : sample.senseEvents);
+      const float lockRatio = largerEvents > 0.0f ? smallerEvents / largerEvents : 0.0f;
+      const float frequencyError = sample.measuredFrequencyHz > 0.0f
+        ? fabs(sample.measuredFrequencyHz - points[i].setFrequencyHz) / points[i].setFrequencyHz
+        : 1.0f;
+      const float phaseAbs = fabs(sample.phaseDeg);
+
+      if (lockRatio >= 0.75f && frequencyError <= 0.35f && gpio.senseTransitions >= 20) {
+        if (phaseAbs < result.bestPhaseAbsDeg) {
+          result.bestPhaseAbsDeg = phaseAbs;
+          result.bestFrequencyHz = points[i].setFrequencyHz;
+        }
+      }
+    } else if (strategy == PhaseSweepStrategy::SenseLockedQuadrature) {
+      const float smallerEvents = static_cast<float>(sample.refEvents < sample.senseEvents ? sample.refEvents : sample.senseEvents);
+      const float largerEvents = static_cast<float>(sample.refEvents > sample.senseEvents ? sample.refEvents : sample.senseEvents);
+      const float lockRatio = largerEvents > 0.0f ? smallerEvents / largerEvents : 0.0f;
+      const float phaseAbs = fabs(sample.phaseDeg);
+      const float quadratureError = fabs(phaseAbs - 90.0f);
+      const float frequencyError = sample.measuredFrequencyHz > 0.0f
+        ? fabs(sample.measuredFrequencyHz - points[i].setFrequencyHz) / points[i].setFrequencyHz
+        : 1.0f;
+
+      if (lockRatio >= 0.50f) {
+        const float score = lockRatio * 200.0f - quadratureError - frequencyError * 20.0f;
+        if (score > bestSenseLockScore) {
+          bestSenseLockScore = score;
+          result.bestPhaseAbsDeg = phaseAbs;
+          result.bestFrequencyHz = points[i].setFrequencyHz;
+        }
+      }
+    } else if (strategy == PhaseSweepStrategy::SenseStrongestLowPulse) {
+      const PhaseGpioLevelSummary gpio = points[i].gpio;
+      const float smallerEvents = static_cast<float>(sample.refEvents < sample.senseEvents ? sample.refEvents : sample.senseEvents);
+      const float largerEvents = static_cast<float>(sample.refEvents > sample.senseEvents ? sample.refEvents : sample.senseEvents);
+      const float lockRatio = largerEvents > 0.0f ? smallerEvents / largerEvents : 0.0f;
+      const float frequencyError = sample.measuredFrequencyHz > 0.0f
+        ? fabs(sample.measuredFrequencyHz - points[i].setFrequencyHz) / points[i].setFrequencyHz
+        : 1.0f;
+
+      if (lockRatio >= 0.75f && frequencyError <= 0.30f && gpio.senseTransitions >= 20) {
+        const float score = static_cast<float>(gpio.senseLow) + lockRatio * 100.0f - frequencyError * 50.0f;
+        if (score > bestSenseLockScore) {
+          bestSenseLockScore = score;
+          result.bestPhaseAbsDeg = fabs(sample.phaseDeg);
+          result.bestFrequencyHz = points[i].setFrequencyHz;
+        }
+      }
+    } else {
+      const PhaseGpioLevelSummary gpio = points[i].gpio;
+      const float smallerEvents = static_cast<float>(sample.refEvents < sample.senseEvents ? sample.refEvents : sample.senseEvents);
+      const float largerEvents = static_cast<float>(sample.refEvents > sample.senseEvents ? sample.refEvents : sample.senseEvents);
+      const float lockRatio = largerEvents > 0.0f ? smallerEvents / largerEvents : 0.0f;
+      const float frequencyError = sample.measuredFrequencyHz > 0.0f
+        ? fabs(sample.measuredFrequencyHz - points[i].setFrequencyHz) / points[i].setFrequencyHz
+        : 1.0f;
+
+      if (lockRatio >= 0.75f && frequencyError <= 0.30f && gpio.senseTransitions >= 20) {
+        const float score = 1000000.0f / points[i].setFrequencyHz + lockRatio * 100.0f - frequencyError * 50.0f;
+        if (score > bestSenseLockScore) {
+          bestSenseLockScore = score;
+          result.bestPhaseAbsDeg = fabs(sample.phaseDeg);
+          result.bestFrequencyHz = points[i].setFrequencyHz;
+        }
+      }
     }
   }
 
@@ -356,6 +461,12 @@ static PhaseSweepResult summarizePhaseSweep(const PhaseSweepPoint *points, uint8
     result.status = "phase_capture_not_ready";
   } else if (!result.hasPhaseMovement) {
     result.status = "phase_flat_no_clear_resonance";
+  } else if (strategy == PhaseSweepStrategy::StablePhaseClosestToZero && result.bestPhaseAbsDeg > 45.0f) {
+    result.status = "phase_locked_but_no_clear_resonance";
+  } else if (strategy == PhaseSweepStrategy::SenseStrongestLowPulse && result.bestPhaseAbsDeg > 135.0f) {
+    result.status = "phase_locked_but_no_clear_resonance";
+  } else if (strategy == PhaseSweepStrategy::LowestStableLock && result.bestPhaseAbsDeg > 175.0f) {
+    result.status = "phase_locked_but_no_clear_resonance";
   } else {
     result.status = "phase_sweep_candidate";
   }
@@ -371,16 +482,36 @@ static PhaseSweepResult summarizePhaseSweep(const PhaseSweepPoint *points, uint8
   - count：频率点数量。
   输出：PhaseSweepResult。
 */
-static PhaseSweepResult runPhaseSweep(const char *label, const float *frequencies, uint8_t count) {
-  PhaseSweepPoint points[16] = {};
-  const uint8_t limitedCount = count > 16 ? 16 : count;
+static PhaseSweepResult runPhaseSweep(
+  const char *label,
+  const float *frequencies,
+  uint8_t count,
+  PhaseSweepStrategy strategy = PhaseSweepStrategy::PhaseClosestToZero) {
+  PhaseSweepPoint points[24] = {};
+  const uint8_t limitedCount = count > 24 ? 24 : count;
 
   for (uint8_t i = 0; i < limitedCount; i++) {
     points[i].setFrequencyHz = frequencies[i];
-    points[i].phase = runOnePhasePoint(label, frequencies[i]);
+    ad9833SetSineFrequency(frequencies[i]);
+    delay(PHASE_SETTLE_MS);
+    points[i].gpio = samplePhaseGpioLevels();
+    printPhaseGpioLevelSummary(label, frequencies[i], points[i].gpio);
+    points[i].phase = samplePhaseAtFrequency(frequencies[i], PHASE_SAMPLE_WINDOW_MS);
+    printPhaseCaptureSample(label, points[i].phase);
+    if (strcmp(label, "inductor") == 0 || strcmp(label, "inductor_fine") == 0) {
+      const float omega = 2.0f * PI * frequencies[i];
+      const float inductanceMilliHenry = 1000.0f / (omega * omega * LC_CREF_FARAD);
+      Serial.print(F("phase_candidate_l | label="));
+      Serial.print(label);
+      Serial.print(F(" | set_f="));
+      Serial.print(frequencies[i], 2);
+      Serial.print(F("Hz | L_from_set="));
+      Serial.print(inductanceMilliHenry, 6);
+      Serial.println(F("mH"));
+    }
   }
 
-  const PhaseSweepResult result = summarizePhaseSweep(points, limitedCount);
+  const PhaseSweepResult result = summarizePhaseSweep(points, limitedCount, strategy);
 
   Serial.print(F("phase_sweep_summary | label="));
   Serial.print(label);
@@ -394,6 +525,42 @@ static PhaseSweepResult runPhaseSweep(const char *label, const float *frequencie
   Serial.println(result.status);
 
   return result;
+}
+
+/*
+  围绕粗扫候选频点做一轮线性细扫。
+  输入：
+  - label：日志标签。
+  - centerHz：粗扫找到的候选频率。
+  输出：细扫摘要。
+  核心逻辑：
+  - 当前硬件还在 bring-up，真实可翻转频段可能和理论谐振点相差很大。
+  - 先用粗扫找“至少能被 REF/SENSE 捕获的频段”，再围绕这个频段加密点位；
+    这样比从 10k 一路扫到 800k 更容易看清边沿在哪一段出现/消失。
+*/
+static PhaseSweepResult runFineSweepAround(const char *label, float centerHz, PhaseSweepStrategy strategy = PhaseSweepStrategy::PhaseClosestToZero) {
+  float fineFrequencies[9] = {};
+  float startHz = centerHz * 0.75f;
+  float stepHz = centerHz * 0.0625f;
+
+  if (startHz < 1000.0f) {
+    startHz = 1000.0f;
+  }
+  if (stepHz < 250.0f) {
+    stepHz = 250.0f;
+  }
+
+  for (uint8_t i = 0; i < 9; i++) {
+    fineFrequencies[i] = startHz + stepHz * static_cast<float>(i);
+  }
+
+  Serial.print(F("phase_fine_sweep_start | label="));
+  Serial.print(label);
+  Serial.print(F(" | center_f="));
+  Serial.print(centerHz, 2);
+  Serial.println(F("Hz"));
+
+  return runPhaseSweep(label, fineFrequencies, 9, strategy);
 }
 
 /*
@@ -466,6 +633,51 @@ void runPhaseDigitalInputDiagnostic() {
 }
 
 /*
+  Lref 接入状态下的 REF/SENSE 输入诊断。
+  输入：无。
+  输出：串口日志。
+  用途：
+  - `3` 命令证明“不吸合继电器时”GPIO32/GPIO35 能看到方波。
+  - `k` 命令会吸合 Lref，TEST_X 的阻抗和 SENSE 前端都会变化；
+    如果一吸合 Lref 后两路变成全高/全低，就不是扫频算法能直接解决的。
+  - 本命令只吸合 Lref 并扫固定频率，不计算电容值，方便示波器同步看 REF_OUT/SENSE_OUT。
+*/
+void runPhaseLrefInputDiagnostic() {
+  Serial.println();
+  Serial.println(F("=== Lref relay REF/SENSE GPIO diagnostic ==="));
+  Serial.println(F("Lref relay active. PGA raw=255. This isolates relay-loaded input behavior before running k."));
+
+  setAllHardwareIdle();
+  setLrefRelay(true);
+  delay(120);
+  pinMode(PIN_PHASE_REF_CAPTURE, INPUT);
+  pinMode(PIN_PHASE_SENSE_CAPTURE, INPUT);
+  ad9833SetPgaRaw(255);
+
+  const float diagnosticHz[] = {
+    10000.0f,
+    15000.0f,
+    22000.0f,
+    47000.0f,
+    100000.0f,
+    330000.0f,
+    680000.0f,
+    800000.0f,
+  };
+
+  for (uint8_t i = 0; i < sizeof(diagnosticHz) / sizeof(diagnosticHz[0]); i++) {
+    const float frequencyHz = diagnosticHz[i];
+    ad9833SetSineFrequency(frequencyHz);
+    delay(30);
+    printPhaseInputDirectDiagnostic(frequencyHz);
+  }
+
+  ad9833DisableOutput();
+  setRelaysIdle();
+  Serial.println();
+}
+
+/*
   测电感：AD9833 扫频 + Cref 标准电容。
   输入：无。
   输出：MeasurementResult。
@@ -484,7 +696,8 @@ MeasurementResult measureInductorWithCref() {
   const PhaseSweepResult sweep = runPhaseSweep(
     "inductor",
     INDUCTOR_SWEEP_HZ,
-    sizeof(INDUCTOR_SWEEP_HZ) / sizeof(INDUCTOR_SWEEP_HZ[0]));
+    sizeof(INDUCTOR_SWEEP_HZ) / sizeof(INDUCTOR_SWEEP_HZ[0]),
+    PhaseSweepStrategy::StablePhaseClosestToZero);
 
   MeasurementResult result = makeEmptyResult(ComponentType::Inductor, sweep.status);
   result.frequencyHz = sweep.bestFrequencyHz;
@@ -518,10 +731,25 @@ MeasurementResult measureSmallCapacitorWithLref() {
   setLrefRelay(true);
   delay(120);
 
-  const PhaseSweepResult sweep = runPhaseSweep(
+  const PhaseSweepResult coarseSweep = runPhaseSweep(
     "small_cap",
     SMALL_CAP_SWEEP_HZ,
-    sizeof(SMALL_CAP_SWEEP_HZ) / sizeof(SMALL_CAP_SWEEP_HZ[0]));
+    sizeof(SMALL_CAP_SWEEP_HZ) / sizeof(SMALL_CAP_SWEEP_HZ[0]),
+    PhaseSweepStrategy::SenseStrongestLowPulse);
+
+  PhaseSweepResult sweep = coarseSweep;
+
+  if (coarseSweep.validPointCount > 0 && coarseSweep.bestFrequencyHz >= PHASE_MIN_VALID_FREQUENCY_HZ) {
+    sweep = runFineSweepAround("small_cap_fine", coarseSweep.bestFrequencyHz, PhaseSweepStrategy::SenseStrongestLowPulse);
+  } else {
+    const PhaseSweepResult lowSweep = runPhaseSweep(
+      "small_cap_low",
+      SMALL_CAP_LOW_SWEEP_HZ,
+      sizeof(SMALL_CAP_LOW_SWEEP_HZ) / sizeof(SMALL_CAP_LOW_SWEEP_HZ[0]));
+    if (lowSweep.validPointCount > sweep.validPointCount) {
+      sweep = lowSweep;
+    }
+  }
 
   MeasurementResult result = makeEmptyResult(ComponentType::SmallCapacitor, sweep.status);
   result.frequencyHz = sweep.bestFrequencyHz;

@@ -25,6 +25,7 @@ struct PhaseCaptureSample {
 };
 
 void initializePhaseCapture();
+void reattachPhaseCaptureInputs();
 void resetPhaseCaptureCounters();
 PhaseCaptureSample samplePhaseAtFrequency(float expectedFrequencyHz, uint16_t sampleWindowMs);
 void printPhaseCaptureSample(const char *label, const PhaseCaptureSample &sample);

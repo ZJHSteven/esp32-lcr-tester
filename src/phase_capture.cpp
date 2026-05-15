@@ -22,6 +22,111 @@ static portMUX_TYPE phaseCaptureMux = portMUX_INITIALIZER_UNLOCKED;
 static bool phaseCaptureInitialized = false;
 
 /*
+  读取两个捕获 GPIO 的普通轮询相位。
+  输入：
+  - expectedFrequencyHz：AD9833 设定频率，仅用于日志和采样窗口约束。
+  - sampleWindowMs：采样窗口长度。
+  输出：PhaseCaptureSample。
+  背景：
+  - MCPWM Capture 是最终目标，但当前台架已经证明 digitalRead 能看到 REF/SENSE 翻转，
+    而 MCPWM 回调仍可能因为旧 API、GPIO matrix 或 Arduino pinMode 交互收不到事件。
+  - 为了不中断硬件调试，本函数提供一个保守 fallback：用 micros() 给普通 GPIO 上升沿打时间戳。
+  - 轮询法不适合几百 kHz 以上的精密相位；但对 100nF + 1mH 理论约 15.9kHz 的 bring-up 足够有用。
+*/
+static PhaseCaptureSample samplePhaseByPolling(float expectedFrequencyHz, uint16_t sampleWindowMs) {
+  PhaseCaptureSample sample = {};
+  sample.expectedFrequencyHz = expectedFrequencyHz;
+  sample.measuredFrequencyHz = 0.0f;
+  sample.phaseDeg = 0.0f;
+  sample.refPeriodTicks = 0.0f;
+  sample.phaseTicks = 0;
+  sample.status = "polling_no_ref_no_sense";
+
+  uint32_t refPreviousUs = 0;
+  uint32_t refLatestUs = 0;
+  uint32_t senseLatestUs = 0;
+  uint32_t refEvents = 0;
+  uint32_t senseEvents = 0;
+
+  int previousRef = digitalRead(PIN_PHASE_REF_CAPTURE);
+  int previousSense = digitalRead(PIN_PHASE_SENSE_CAPTURE);
+  const uint32_t startUs = micros();
+  const uint32_t windowUs = static_cast<uint32_t>(sampleWindowMs) * 1000UL;
+
+  while (static_cast<uint32_t>(micros() - startUs) < windowUs) {
+    const uint32_t nowUs = micros();
+    const int ref = digitalRead(PIN_PHASE_REF_CAPTURE);
+    const int sense = digitalRead(PIN_PHASE_SENSE_CAPTURE);
+
+    if (previousRef == LOW && ref == HIGH) {
+      refPreviousUs = refLatestUs;
+      refLatestUs = nowUs;
+      refEvents++;
+    }
+
+    if (previousSense == LOW && sense == HIGH) {
+      senseLatestUs = nowUs;
+      senseEvents++;
+    }
+
+    previousRef = ref;
+    previousSense = sense;
+  }
+
+  sample.refEvents = refEvents;
+  sample.senseEvents = senseEvents;
+  sample.refOk = refEvents >= PHASE_MIN_CAPTURE_EVENTS;
+  sample.senseOk = senseEvents >= PHASE_MIN_CAPTURE_EVENTS;
+
+  if (!sample.refOk && !sample.senseOk) {
+    sample.status = "polling_no_ref_no_sense";
+    return sample;
+  }
+  if (!sample.refOk) {
+    sample.status = "polling_no_ref_capture";
+    return sample;
+  }
+  if (!sample.senseOk) {
+    sample.status = "polling_no_sense_capture";
+    return sample;
+  }
+  if (refPreviousUs == 0 || refLatestUs <= refPreviousUs) {
+    sample.status = "polling_ref_interval_zero";
+    return sample;
+  }
+
+  const uint32_t periodUs = refLatestUs - refPreviousUs;
+  if (periodUs == 0) {
+    sample.status = "polling_ref_interval_zero";
+    return sample;
+  }
+
+  int32_t dtUs = static_cast<int32_t>(senseLatestUs - refLatestUs);
+  const int32_t roundedPeriodUs = static_cast<int32_t>(periodUs);
+  dtUs %= roundedPeriodUs;
+  if (dtUs < 0) {
+    dtUs += roundedPeriodUs;
+  }
+  if (dtUs > roundedPeriodUs / 2) {
+    dtUs -= roundedPeriodUs;
+  }
+
+  sample.valid = true;
+  sample.status = "ok_polling";
+  sample.refPeriodTicks = static_cast<float>(periodUs);
+  sample.phaseTicks = dtUs;
+  sample.measuredFrequencyHz = 1000000.0f / static_cast<float>(periodUs);
+  sample.phaseDeg = 360.0f * static_cast<float>(dtUs) / static_cast<float>(roundedPeriodUs);
+
+  if (sample.measuredFrequencyHz < PHASE_MIN_VALID_FREQUENCY_HZ) {
+    sample.valid = false;
+    sample.status = "polling_frequency_too_low";
+  }
+
+  return sample;
+}
+
+/*
   MCPWM 捕获回调。
   输入：
   - capChannel：触发的捕获通道。
@@ -75,6 +180,23 @@ static void setupOneCaptureChannel(mcpwm_io_signals_t signal, mcpwm_capture_chan
 }
 
 /*
+  重新把 REF/SENSE 两个 GPIO 绑定到 MCPWM Capture。
+  输入：无。
+  输出：无。
+  背景：
+  - 本工程的 setAllHardwareIdle() 会为了安全把很多引脚重新切回 INPUT。
+  - Arduino 的 pinMode() 可能覆盖 ESP32 GPIO matrix 里 MCPWM Capture 的输入绑定。
+  - 如果只在 setup() 初始化一次 MCPWM，后续 digitalRead() 能看到方波，但 MCPWM 可能收不到边沿。
+  - 因此每次正式采样前都先 disable + enable 两个捕获通道，相当于给捕获外设重新“插线”。
+*/
+void reattachPhaseCaptureInputs() {
+  mcpwm_capture_disable_channel(MCPWM_UNIT_0, MCPWM_SELECT_CAP0);
+  mcpwm_capture_disable_channel(MCPWM_UNIT_0, MCPWM_SELECT_CAP1);
+  setupOneCaptureChannel(MCPWM_CAP_0, MCPWM_SELECT_CAP0, PIN_PHASE_REF_CAPTURE);
+  setupOneCaptureChannel(MCPWM_CAP_1, MCPWM_SELECT_CAP1, PIN_PHASE_SENSE_CAPTURE);
+}
+
+/*
   初始化 MCPWM Capture 双通道。
   输入：无。
   输出：无。
@@ -85,11 +207,11 @@ static void setupOneCaptureChannel(mcpwm_io_signals_t signal, mcpwm_capture_chan
 */
 void initializePhaseCapture() {
   if (phaseCaptureInitialized) {
+    reattachPhaseCaptureInputs();
     return;
   }
 
-  setupOneCaptureChannel(MCPWM_CAP_0, MCPWM_SELECT_CAP0, PIN_PHASE_REF_CAPTURE);
-  setupOneCaptureChannel(MCPWM_CAP_1, MCPWM_SELECT_CAP1, PIN_PHASE_SENSE_CAPTURE);
+  reattachPhaseCaptureInputs();
   resetPhaseCaptureCounters();
   phaseCaptureInitialized = true;
 }
@@ -125,6 +247,7 @@ void resetPhaseCaptureCounters() {
 */
 PhaseCaptureSample samplePhaseAtFrequency(float expectedFrequencyHz, uint16_t sampleWindowMs) {
   initializePhaseCapture();
+  reattachPhaseCaptureInputs();
   resetPhaseCaptureCounters();
   delay(sampleWindowMs);
 
@@ -154,14 +277,26 @@ PhaseCaptureSample samplePhaseAtFrequency(float expectedFrequencyHz, uint16_t sa
   sample.phaseTicks = 0;
 
   if (!sample.refOk && !sample.senseOk) {
+    const PhaseCaptureSample fallback = samplePhaseByPolling(expectedFrequencyHz, sampleWindowMs);
+    if (fallback.valid || fallback.refOk || fallback.senseOk) {
+      return fallback;
+    }
     sample.status = "no_ref_no_sense";
     return sample;
   }
   if (!sample.refOk) {
+    const PhaseCaptureSample fallback = samplePhaseByPolling(expectedFrequencyHz, sampleWindowMs);
+    if (fallback.valid || fallback.refOk || fallback.senseOk) {
+      return fallback;
+    }
     sample.status = "no_ref_capture";
     return sample;
   }
   if (!sample.senseOk) {
+    const PhaseCaptureSample fallback = samplePhaseByPolling(expectedFrequencyHz, sampleWindowMs);
+    if (fallback.valid || fallback.refOk || fallback.senseOk) {
+      return fallback;
+    }
     sample.status = "no_sense_capture";
     return sample;
   }
