@@ -2,6 +2,7 @@
 
 ## 当前结论（必须最新）
 - 现状：AD9833/PGA 输出和 74HC14 整形链路已被实测打通；用户给 74HC14 输出加 10k 下拉后，GPIO32/GPIO35 普通 `digitalRead + pulseIn` 能读到 REF/SENSE 方波。当前卡点转为“相位捕获与谐振候选筛选”：MCPWM Capture 旧 API 在当前 Arduino/ESP32 环境里仍收不到稳定事件，代码已加 GPIO 轮询 fallback 作为诊断手段，但它只能用于 bring-up，不能当最终高精度相位测量。
+- 新确认：`x` 自动识别之前会把 `l/k` 返回的 `phase_candidate_needs_calibration` 当成失败，因此出现“手动 `l` 已扫到 1mH 候选，但自动识别仍显示 UNKNOWN/NO_EXIST”的假失败。现已修复为：LC 只要返回正确类型、正数值、且频率有效，就允许 `x` 接受该候选，同时打印 `identify_lc_accept`。
 - 已完成：GPIO34 ADC、电阻分压主干、GPIO16 放电 MOS 基础控制、GPIO17 ESR 脉冲安全态、GPIO18/19 继电器安全态、Web/OLED 记录显示、AD9833 控制骨架、MCPWM Capture 双通道相位捕获骨架、串口 `i/2/3/4` AD9833/REF/SENSE 诊断、WiFi/Web 按需启动、LC 扫频 GPIO 轮询 fallback。
 - 正在做：AD9833 + 74HC14 新 LC 链路 bring-up。`l` 电感通路现在打印每个扫频点按 `Cref=100nF` 反推的 `L_from_set`，方便人工判断候选；`k` 小电容通路在相位长期贴近 180 度时不再伪造电容值，会返回 `phase_locked_but_no_clear_resonance`。
 - 下一步：不要再只看最终 `measurement.value`，先看 `l/k` 中每个频点的 `phase_gpio_diag`、`phase_capture` 和 `phase_candidate_l`。若 1mH 电感用 `Cref=100nF`，理论谐振约 `15.9kHz`；10mH 约 `5.03kHz`。如果候选点系统性偏 1.4 倍，应复核算法；如果所有按频点换算都偏 0.5 倍，应优先实测 Cref 是否真为 100nF。
@@ -29,6 +30,7 @@
 - 决策T：LC 扫频在没有清晰谐振特征时必须返回候选不足状态，不能把启发式频点伪装成正式 L/C 值。（原因：小电容通路曾被高频偶发边沿和低频锁定区误导，输出过 4.3nF、37nF、450nF 等明显不可信值。）
 
 ## 最新实测记录
+- 自动识别根因修复：`identify.cpp` 过去只接受 LC `status=ok`，但当前 `measureInductorWithCref()` / `measureSmallCapacitorWithLref()` 的成功候选状态是 `phase_candidate_needs_calibration`。这会导致手动 `l/k` 与自动 `x` 判定口径不一致。现已改为：自动识别接受 `phase_candidate_needs_calibration`，并新增 `identify_lc_accept` / `identify_lc_reject` 日志，便于区分“没扫到候选”还是“候选被状态机丢弃”。
 - 串口设备：`COM8`，识别为 CH340 USB-SERIAL。
 - 上传结果：成功；芯片为 ESP32-D0WD-V3 revision v3.1；上传日志显示 `VRef calibration in efuse`。
 - 10kΩ 参考 + 10kΩ 待测：`Vx` 约 1047~1050mV，`Vx/Vopen` 约 0.5057~0.5071，估算 `Rx` 约 10.23kΩ~10.29kΩ。

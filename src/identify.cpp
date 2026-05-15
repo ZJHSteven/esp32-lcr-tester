@@ -25,6 +25,38 @@ static bool isValidCapacitanceResult(const MeasurementResult &result) {
 }
 
 /*
+  判断 LC 路径返回的结果是否已经足够作为“自动识别成功”。
+  输入：result，来自电感或小电容扫频模块的统一测量结果。
+  输出：true 表示虽然仍需后续校准，但当前已经扫到了可信候选，不应再被 x 当成 NO_EXIST/UNKNOWN。
+  核心逻辑：
+  - 当前 `measureInductorWithCref()` / `measureSmallCapacitorWithLref()` 的设计是：
+    一旦扫到可用候选，就返回实际类型 + 数值，但 status 不是最终 `ok`，
+    而是 `phase_candidate_needs_calibration`，提醒“现在是 bring-up 候选值，不是最终标定版”。
+  - 之前 identify() 只接受 status=ok，结果导致：
+    手动发 `l` 能看到 1mH 候选，发 `x` 却把同一个候选当失败，最后落到 UNKNOWN/OPEN。
+  - 这里把“类型正确 + 数值大于 0 + status=phase_candidate_needs_calibration”也视为自动识别成功，
+    这样自动识别和单独测量命令的判定口径才一致。
+*/
+static bool isAcceptableLcAutoIdentifyResult(const MeasurementResult &result) {
+  const bool isLcType =
+    result.type == ComponentType::Inductor || result.type == ComponentType::SmallCapacitor;
+
+  if (!isLcType) {
+    return false;
+  }
+
+  if (strcmp(result.status, "ok") == 0) {
+    return result.value > 0.0f;
+  }
+
+  if (strcmp(result.status, "phase_candidate_needs_calibration") == 0) {
+    return result.value > 0.0f && result.frequencyHz >= PHASE_MIN_VALID_FREQUENCY_HZ;
+  }
+
+  return false;
+}
+
+/*
   1MΩ 开路轻探测。
   输入：无。
   输出：true 表示 TEST_X 像开路。
@@ -110,15 +142,19 @@ static MeasurementResult tryReactiveComponentPaths() {
 
   MeasurementResult inductor = measureInductorWithCref();
   printMeasurementResult(inductor);
-  if (inductor.type == ComponentType::Inductor && strcmp(inductor.status, "ok") == 0) {
+  if (isAcceptableLcAutoIdentifyResult(inductor)) {
+    Serial.println(F("identify_lc_accept | path=inductor | reason=phase_candidate_or_ok"));
     return inductor;
   }
 
   MeasurementResult smallCap = measureSmallCapacitorWithLref();
   printMeasurementResult(smallCap);
-  if (smallCap.type == ComponentType::SmallCapacitor && strcmp(smallCap.status, "ok") == 0) {
+  if (isAcceptableLcAutoIdentifyResult(smallCap)) {
+    Serial.println(F("identify_lc_accept | path=small_capacitor | reason=phase_candidate_or_ok"));
     return smallCap;
   }
+
+  Serial.println(F("identify_lc_reject | reason=no_acceptable_lc_candidate"));
 
   return makeEmptyResult(ComponentType::Unknown, "reactive_paths_not_identified");
 }
