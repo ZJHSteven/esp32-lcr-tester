@@ -52,6 +52,53 @@ static void runAd9833StandaloneSineOutput() {
 }
 
 /*
+  AD9833 PGA 档位自动扫幅诊断。
+  输入：无。
+  输出：串口文本，同时让 AD9833 在 1kHz 下依次切换多个 PGA raw 值。
+  核心逻辑：
+  - 当前示波器已经证明 PGA raw=68 时能看到 1kHz，但幅度只有约 100mV 量级。
+  - 74HC14 的输入前端是 100nF 交流耦合 + 100k/100k 中点偏置；交流信号会叠加在约 1.65V 上。
+  - 如果 PGA 幅度太小，74HC14 输入只会在中点附近轻微摆动，可能跨不过施密特触发阈值。
+  - 本函数从 0 扫到 255，每档保持 1 秒，方便用示波器观察幅度阶梯变化。
+  - 为了避免 256 个档位扫 4 分多钟，第一版按 16 为步进粗扫，并额外补最后的 255 档。
+  - 扫描结束后保持最大档 255 输出，方便继续观察；需要停止时发送 s 命令。
+*/
+static void runAd9833StandalonePgaSweep() {
+  constexpr float SWEEP_SINE_HZ = 1000.0f;
+  constexpr uint16_t HOLD_MS_PER_STEP = 1000;
+  constexpr uint8_t PGA_STEP = 16;
+
+  setAllHardwareIdle();
+  ad9833SetSineFrequency(SWEEP_SINE_HZ);
+
+  Serial.println(F("ad9833_pga_sweep_start"));
+  Serial.println(F("  scope_probe=PGA_OUT_first_then_REF_IN_after_100nF_bias"));
+  Serial.println(F("  scope_ground=ESP32_GND_or_AD9833_GND"));
+  Serial.print(F("  frequency_hz="));
+  Serial.println(SWEEP_SINE_HZ, 2);
+
+  for (uint16_t value = 0; value <= 240; value += PGA_STEP) {
+    ad9833SetPgaRaw(static_cast<uint8_t>(value));
+    Serial.print(F("ad9833_pga_sweep_step | pga_raw="));
+    Serial.print(value);
+    Serial.print(F(" | hold_ms="));
+    Serial.println(HOLD_MS_PER_STEP);
+    delay(HOLD_MS_PER_STEP);
+  }
+
+  ad9833SetPgaRaw(255);
+  Serial.print(F("ad9833_pga_sweep_step | pga_raw="));
+  Serial.print(255);
+  Serial.print(F(" | hold_ms="));
+  Serial.println(HOLD_MS_PER_STEP);
+  delay(HOLD_MS_PER_STEP);
+
+  ad9833SetPgaRaw(255);
+  Serial.println(F("ad9833_pga_sweep_done | pga_raw=255 | output_still_on | stop_command=s"));
+  printAd9833Status();
+}
+
+/*
   打印帮助信息。
   输入：无。
   输出：串口文本。
@@ -71,6 +118,7 @@ void printConsoleHelp() {
   Serial.println(F("  l : measure inductor by LC frequency, Cref relay"));
   Serial.println(F("  k : measure small capacitor by LC frequency, Lref relay"));
   Serial.println(F("  i : AD9833 standalone 1kHz sine output, PGA=68, stays on until s"));
+  Serial.println(F("  2 : AD9833 PGA amplitude sweep 0..255 step 16, 1kHz, 1s per step"));
   Serial.println(F("  f : AD9833/74HC14/MCPWM phase bring-up, no relay, keep TEST_X open"));
   Serial.println(F("  g : ringdown experiment, ESR pulse knocks Lref + DUT capacitor"));
   Serial.println(F("  t : relay actuation diagnostic, Cref/Lref active windows"));
@@ -145,6 +193,9 @@ void handleSerialConsole() {
     } else if (command == 'i' || command == 'I') {
       autoResistancePrintEnabled = false;
       runAd9833StandaloneSineOutput();
+    } else if (command == '2') {
+      autoResistancePrintEnabled = false;
+      runAd9833StandalonePgaSweep();
     } else if (command == 'f' || command == 'F') {
       autoResistancePrintEnabled = false;
       runPhaseOpenCircuitBringup();
